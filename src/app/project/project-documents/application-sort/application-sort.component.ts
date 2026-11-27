@@ -6,6 +6,7 @@ import { switchMap } from 'rxjs/operators';
 import { ToastService } from 'src/app/services/toast.service';
 import { ApplicationSortTableRowsComponent } from './application-sort-table-rows/application-sort-table-rows.component';
 import { DemiDocument } from 'src/app/models/demi/document';
+import { isEagleId } from 'src/app/models/demi/demi-ids';
 import { DemiList } from 'src/app/models/demi/demi-list';
 import { LegacyProject } from 'src/app/models/demi/project-legacy';
 import { ConfigService } from 'src/app/services/config.service';
@@ -125,11 +126,11 @@ export class DocumentApplicationSortComponent implements OnInit {
 
   /** Shows a page, keeping sort orders edited on earlier pages. */
   private showPage(page: DemiList<DemiDocument>) {
-    const edited = new Map<string, any>((this.storageService.state.editedDocs ?? []).map((doc: any) => [doc._id, doc]));
+    const edited = new Map<string, any>((this.storageService.state.editedDocs ?? []).map((doc: any) => [doc.id, doc]));
     this.tableParams.totalListItems = page.total ?? 0;
     this.documents = page.rows.map(row => {
       const doc = legacyDocumentRow(row);
-      const previous = doc._id ? edited.get(doc._id) : undefined;
+      const previous = edited.get(doc.id);
       return {
         ...doc,
         status: doc.isPublished ? 'Published' : 'Not Published',
@@ -156,23 +157,24 @@ export class DocumentApplicationSortComponent implements OnInit {
   }
 
   onSave() {
-    const formData = new FormData();
     const edited: any[] = this.storageService.state.editedDocs;
-    // A document with no Eagle id cannot be written through eagle-api.
-    const skipped = edited.filter(document => !document._id);
-    if (skipped.length) {
-      const names = skipped.map(document => document.displayName || document.id).join(', ');
-      this.toastService.warning(`Sort order not saved for ${skipped.length} document(s) not in Eagle yet: ${names}`);
-    }
-    edited.filter(document => document._id).forEach((document: any) => {
-      // document service put id and sort order
-      formData.set('sortOrder', document.sortOrder);
-      this.documentService.update(formData, document._id)
+    edited.forEach((document: any) => {
+      // The service sends an Eagle id to eagle-api and any other id to DEMI.
+      this.sortUpdate(document)
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe();
     });
     this.toastService.success('Successfully updated sort order.');
     this.router.navigate(['/p/' + this.currentProject._id + '/project-documents']);
+  }
+
+  private sortUpdate(document: any): Observable<unknown> {
+    if (!isEagleId(document.id)) {
+      return this.documentService.update({ sortOrder: document.sortOrder }, document.id);
+    }
+    const formData = new FormData();
+    formData.set('sortOrder', document.sortOrder);
+    return this.documentService.update(formData, document.id);
   }
 
   onCancel() {
