@@ -11,7 +11,6 @@ import { ToastService } from 'src/app/services/toast.service';
 import { Document } from 'src/app/models/document';
 
 describe('ProjectNotificationUploadComponent', () => {
-  let project: { _id: string; name: string; docTotal: number };
   let toast: jasmine.SpyObj<ToastService>;
   let documents: jasmine.SpyObj<DocumentService>;
 
@@ -22,7 +21,10 @@ describe('ProjectNotificationUploadComponent', () => {
       { name: 'Project Notification', legislation: 2018, id: 'milestone-1' },
       { name: 'Project Designation', legislation: 2018, id: 'phase-1' }
     ]) });
-    project = { _id: '0b0f3c9e-5d0a-4a8e-9a43-0c1d2e3f4a5b', name: 'Test Notification', docTotal: 0 };
+    // A DEMI-created notification that sync-out gave an Eagle id: the two ids differ.
+    const project = {
+      _id: '6a3c4c034e547e4250daf03b', demiId: '0b0f3c9e-5d0a-4a8e-9a43-0c1d2e3f4a5b', name: 'Test Notification', docTotal: 0
+    };
     toast = jasmine.createSpyObj('ToastService', ['error', 'success', 'warning']);
     documents = jasmine.createSpyObj('DocumentService', ['upload']);
     documents.upload.and.returnValue(of({ kind: 'done', document: { id: 'demi-doc-1', documentSource: 'PROJECT-NOTIFICATION' } }));
@@ -65,7 +67,7 @@ describe('ProjectNotificationUploadComponent', () => {
     return { fixture, upload, file };
   }
 
-  it('sends each file to intake with the notification fields, under the notification id', () => {
+  it('sends each file to intake with the notification fields, under the notification DEMI id', () => {
     jasmine.clock().install();
     jasmine.clock().mockDate(new Date('2026-11-05T17:00:00.000Z'));
     const { upload, file } = createWithFile();

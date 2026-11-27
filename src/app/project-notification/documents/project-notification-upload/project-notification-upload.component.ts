@@ -125,9 +125,9 @@ export class ProjectNotificationUploadComponent implements OnInit {
     const datePosted = DateTime.fromJSDate(convertFormGroupNGBDateToJSDate(this.myForm.get('date').value)).toUTC().toISO();
     const description = this.myForm.get('description').value;
 
-    // A notification's documents hold the notification id as their project id.
+    // A notification's documents take its DEMI id as their parent; `_id` is the Eagle id once sync-out gave it one.
     const observables = this.documents.map(doc => this.documentService.upload(doc.upfile, {
-      projectId: this.currentProject._id,
+      projectId: this.currentProject.demiId,
       publishOnRelease: this.publishDoc,
       fields: {
         documentFileName: doc.documentFileName,
