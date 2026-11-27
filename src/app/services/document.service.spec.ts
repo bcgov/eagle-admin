@@ -281,43 +281,76 @@ describe('DocumentService uploads and writes on DEMI', () => {
     expect(toast.error).toHaveBeenCalledWith('Failed to load uploads waiting for the virus scan.');
   });
 
-  describe('writes', () => {
+  describe('writes to a DEMI-created row', () => {
     const write = (method: string, url: string) => http.expectOne(r => r.method === method && r.url === url);
+    const demiId = '3f2b9c4e-1a7d-4e8b-9c0d-2e5f6a7b8c9d';
+    const demiUrl = `/demi/api/documents/${demiId}`;
 
     it('publishes to level 4 with a confirmed reason', () => {
-      service.publish('d1').subscribe();
-      expect(write('PUT', '/demi/api/documents/d1/level').request.body).toEqual({ level: 4, confirm: true, reason: 'Published in eagle-admin' });
+      service.publish(demiId).subscribe();
+      expect(write('PUT', `${demiUrl}/level`).request.body).toEqual({ level: 4, confirm: true, reason: 'Published in eagle-admin' });
     });
 
     it('unpublishes to level 2 with a reason', () => {
-      service.unPublish('d1').subscribe();
-      expect(write('PUT', '/demi/api/documents/d1/level').request.body).toEqual({ level: 2, reason: 'Unpublished in eagle-admin' });
+      service.unPublish(demiId).subscribe();
+      expect(write('PUT', `${demiUrl}/level`).request.body).toEqual({ level: 2, reason: 'Unpublished in eagle-admin' });
     });
 
-    it('features and unfeatures through the document PUT', () => {
-      service.feature('d1').subscribe();
-      expect(write('PUT', '/demi/api/documents/d1').request.body).toEqual({ isFeatured: true });
-      service.unFeature('d1').subscribe();
-      expect(write('PUT', '/demi/api/documents/d1').request.body).toEqual({ isFeatured: false });
+    it('features through the document PUT', () => {
+      service.feature(demiId).subscribe();
+      expect(write('PUT', demiUrl).request.body).toEqual({ isFeatured: true });
+    });
+
+    it('unfeatures through the document PUT', () => {
+      service.unFeature(demiId).subscribe();
+      expect(write('PUT', demiUrl).request.body).toEqual({ isFeatured: false });
     });
 
     it('updates DEMI fields through the document PUT', () => {
-      service.update({ sortOrder: 3 }, 'd1').subscribe();
-      expect(write('PUT', '/demi/api/documents/d1').request.body).toEqual({ sortOrder: 3 });
+      service.update({ sortOrder: 3 }, demiId).subscribe();
+      expect(write('PUT', demiUrl).request.body).toEqual({ sortOrder: 3 });
     });
 
-    it('still sends an Eagle form to eagle-api', () => {
+    it('deletes on DEMI', () => {
+      service.delete(demiId).subscribe();
+      write('DELETE', demiUrl);
+    });
+  });
+
+  // An Eagle-owned row written on DEMI is never sent to Eagle, and the next eagle-api push reverts it.
+  describe('writes to an Eagle-owned row', () => {
+    const write = (method: string, url: string) => http.expectOne(r => r.method === method && r.url === url);
+    const eagleId = '5886936ba4acd4014b81ef3c';
+
+    it('publishes and unpublishes through eagle-api', () => {
+      service.publish(eagleId).subscribe();
+      write('PUT', `/api/document/${eagleId}/publish`);
+      service.unPublish(eagleId).subscribe();
+      write('PUT', `/api/document/${eagleId}/unpublish`);
+    });
+
+    it('features and unfeatures through eagle-api', () => {
+      service.feature(eagleId).subscribe();
+      write('PUT', `/api/document/${eagleId}/feature`);
+      service.unFeature(eagleId).subscribe();
+      write('PUT', `/api/document/${eagleId}/unfeature`);
+    });
+
+    it('deletes a legacy row through eagle-api', () => {
+      service.delete({ _id: eagleId }).subscribe();
+      write('DELETE', `/api/document/${eagleId}`);
+    });
+
+    it('sends an Eagle form to eagle-api', () => {
       const form = new FormData();
       form.set('sortOrder', '3');
-      service.update(form, 'e1').subscribe();
-      expect(write('PUT', '/api/document/e1').request.body).toBe(form);
+      service.update(form, eagleId).subscribe();
+      expect(write('PUT', `/api/document/${eagleId}`).request.body).toBe(form);
     });
 
-    it('deletes by id, or by a legacy row id', () => {
-      service.delete('d1').subscribe();
-      write('DELETE', '/demi/api/documents/d1');
-      service.delete({ _id: 'e1' }).subscribe();
-      write('DELETE', '/demi/api/documents/e1');
+    it('refuses DEMI fields before any request', async () => {
+      await expectAsync(firstValueFrom(service.update({ sortOrder: 3 }, eagleId))).toBeRejectedWithError(/held in Eagle/);
+      http.expectNone(() => true);
     });
   });
 });

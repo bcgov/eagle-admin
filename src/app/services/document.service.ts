@@ -10,6 +10,7 @@ import {
   DemiDocument, DemiDocumentChanges, DemiDocumentDownload, DemiDocumentListParams, DemiPendingUpload, DemiUploadEvent,
   DemiUploadRequest, DemiUploadStatus, DemiUploadTicket, MAX_UPLOAD_BYTES
 } from '../models/demi/document';
+import { isEagleId } from '../models/demi/demi-ids';
 import { ConfigService } from './config.service';
 import { DemiApiService } from './demi-api.service';
 import { LoadingStateService } from './loading-state.service';
@@ -173,38 +174,59 @@ export class DocumentService {
     return publish ? `${qs}&publish=${publish}` : qs;
   }
 
-  /** `PUT /documents/:id` on DEMI. DEMI by-id routes take the DEMI id or the Eagle id. */
+  // Eagle ids write through eagle-api, which pushes to DEMI: DEMI never sends a write on an Eagle-owned
+  // row back to Eagle, so the next push would undo it. Other ids are DEMI-created rows.
+
+  /** `PUT /documents/:id` on DEMI for a DEMI-created row. An Eagle id is refused before any request. */
   update(changes: DemiDocumentChanges, id: string): Observable<DemiDocument>;
   /** Eagle field names, which only eagle-api reads. */
   update(formData: FormData, id: string): Observable<Document>;
   update(changes: DemiDocumentChanges | FormData, id: string): Observable<DemiDocument | Document> {
     if (changes instanceof FormData) {
-      return this.api.put<Document>(`document/${id}`, changes).pipe(
-        catchError(error => this.api.handleError(error))
-      );
+      return this.eagleWrite(this.api.put<Document>(`document/${id}`, changes));
+    }
+    if (isEagleId(id)) {
+      return this.api.handleError(new Error(`Document ${id} is held in Eagle; send its changes to eagle-api`));
     }
     return this.demiApi.update<DemiDocument>('documents', id, changes);
   }
 
-  /** DEMI flags the row deleted; a legacy row passes its `_id`. */
-  delete(document: string | Pick<Document, '_id'>): Observable<DemiDocument> {
-    return this.demiApi.remove<DemiDocument>('documents', typeof document === 'string' ? document : document._id);
+  /** A legacy row passes its `_id`. */
+  delete(document: string | Pick<Document, '_id'>): Observable<DemiDocument | Document> {
+    const id = typeof document === 'string' ? document : document._id;
+    return isEagleId(id)
+      ? this.eagleWrite(this.api.delete<Document>(`document/${id}`))
+      : this.demiApi.remove<DemiDocument>('documents', id);
   }
 
-  publish(id: string): Observable<DemiDocument> {
-    return this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 4, confirm: true, reason: PUBLISH_REASON });
+  publish(id: string): Observable<DemiDocument | Document> {
+    return isEagleId(id)
+      ? this.eagleWrite(this.api.put<Document>(`document/${id}/publish`, {}))
+      : this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 4, confirm: true, reason: PUBLISH_REASON });
   }
 
   /** Back to level 2 (all staff), as an Eagle unpublish leaves it. */
-  unPublish(id: string): Observable<DemiDocument> {
-    return this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 2, reason: UNPUBLISH_REASON });
+  unPublish(id: string): Observable<DemiDocument | Document> {
+    return isEagleId(id)
+      ? this.eagleWrite(this.api.put<Document>(`document/${id}/unpublish`, {}))
+      : this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 2, reason: UNPUBLISH_REASON });
   }
 
-  feature(id: string): Observable<DemiDocument> {
-    return this.demiApi.update<DemiDocument>('documents', id, { isFeatured: true });
+  feature(id: string): Observable<DemiDocument | Document> {
+    return this.setFeatured(id, true);
   }
 
-  unFeature(id: string): Observable<DemiDocument> {
-    return this.demiApi.update<DemiDocument>('documents', id, { isFeatured: false });
+  unFeature(id: string): Observable<DemiDocument | Document> {
+    return this.setFeatured(id, false);
+  }
+
+  private setFeatured(id: string, isFeatured: boolean): Observable<DemiDocument | Document> {
+    return isEagleId(id)
+      ? this.eagleWrite(this.api.put<Document>(`document/${id}/${isFeatured ? 'feature' : 'unfeature'}`, {}))
+      : this.demiApi.update<DemiDocument>('documents', id, { isFeatured });
+  }
+
+  private eagleWrite(write: Observable<Document>): Observable<Document> {
+    return write.pipe(catchError(error => this.api.handleError(error)));
   }
 }
