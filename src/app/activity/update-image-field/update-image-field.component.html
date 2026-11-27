@@ -21,8 +21,13 @@
         <small class="image-name">{{name(doc)}}</small>
       </div>
       <div class="image-fields">
-        @let status = statusOf(doc);
-        @if (status === 'notPublic') {
+        @let status = statusOf(row);
+        @if (status === 'scanning') {
+        <p class="form-text mt-0" [id]="id(i, 'Status')">
+          <span class="badge bg-secondary me-1">Scanning</span>
+          In the virus scan. You can save a draft now; publish once the scan clears it, usually within 10 minutes.
+        </p>
+        } @else if (status === 'notPublic') {
         <p class="form-text text-danger mt-0" [id]="id(i, 'Status')">
           <span class="badge bg-secondary me-1">Not public</span>
           Publish it in the project's Documents before this Update goes live, or remove it.
@@ -97,6 +102,17 @@
         }
       </div>
     </div>
+  </div>
+  }
+
+  @if (blocked().length) {
+  <div class="alert alert-danger" role="status">
+    <p class="mb-1">The virus scan blocked these images. They were taken off this Update. Upload a clean copy instead.</p>
+    <ul class="mb-0">
+      @for (item of blocked(); track $index) {
+      <li><strong>{{item.name}}</strong>: Blocked by the virus scan: {{item.reason}}</li>
+      }
+    </ul>
   </div>
   }
 

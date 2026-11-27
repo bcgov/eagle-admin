@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit, DestroyRef, TemplateRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Observable, Subject, catchError, distinctUntilChanged, finalize, forkJoin, map, of, shareReplay, switchMap } from 'rxjs';
+import { Observable, Subject, catchError, distinctUntilChanged, finalize, forkJoin, map, of, shareReplay, switchMap, tap } from 'rxjs';
 import { DatePipe } from '@angular/common';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterModule, ActivatedRoute } from '@angular/router';
@@ -118,6 +118,10 @@ export class AddEditActivityComponent implements OnInit {
   private destroyed = false;
   public featuredRows: ImageRow[] = [];
   public photoRows: ImageRow[] = [];
+  /** DEMI parent the image fields upload under; null until the project's DEMI id is known. */
+  public readonly imageParent = signal<string | null>(null);
+  public readonly featuredScanning = signal(false);
+  public readonly photosScanning = signal(false);
   private readonly documentsFor = new Subject<{ projectId: string; source: string } | null>();
 
   public readonly shortHeadlineMax = SHORT_HEADLINE_MAX;
@@ -613,12 +617,16 @@ export class AddEditActivityComponent implements OnInit {
       switchMap(request => {
         this.documentsLoading = !!request;
         this.documentsFailed = false;
+        this.imageParent.set(null);
         this._cdr.markForCheck();
         // The list leaves out Update-form images and stops at 500, so picks the form does not know yet are read by id.
         const unknown = [...this.pickedImageIds().filter(id => !this.imageDocs().has(id)), ...this.attachedIds()];
         return request
           ? forkJoin([
-            this.documentParent(request.projectId, request.source).pipe(switchMap(parentId => search(parentId, request.source))),
+            this.documentParent(request.projectId, request.source).pipe(
+              tap(parentId => this.imageParent.set(parentId)),
+              switchMap(parentId => search(parentId, request.source))
+            ),
             this.documentService.byIdsNative(unknown).pipe(map(rows => rows.map(legacyDocumentRow)))
           ])
           : of([[], []]);

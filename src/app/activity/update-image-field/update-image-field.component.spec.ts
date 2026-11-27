@@ -1,11 +1,11 @@
-import { ComponentFixture, TestBed, fakeAsync, flush } from '@angular/core/testing';
-import { HttpEvent, HttpEventType, HttpResponse } from '@angular/common/http';
+import { ComponentFixture, TestBed, discardPeriodicTasks, fakeAsync, flush, tick } from '@angular/core/testing';
 import { FormControl } from '@angular/forms';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Subject } from 'rxjs';
+import { DemiUploadEvent, DemiUploadStatus } from 'src/app/models/demi/document';
 import { DocumentService } from 'src/app/services/document.service';
 import { LoggingService } from 'src/app/services/logging.service';
-import { AddedImage, ImageRow, UpdateImageFieldComponent } from './update-image-field.component';
+import { AddedImage, ImageRow, SCAN_POLL_MS, UpdateImageFieldComponent } from './update-image-field.component';
 
 const MB = 1024 * 1024;
 const image = (name = 'dam.jpg', type = 'image/jpeg', size = 1) => new File([new Uint8Array(size)], name, { type });
@@ -16,7 +16,10 @@ const row = (document: string): ImageRow => ({
 describe('UpdateImageFieldComponent', () => {
   let fixture: ComponentFixture<UpdateImageFieldComponent>;
   let documentService: jasmine.SpyObj<DocumentService>;
-  let server: Subject<HttpEvent<any>>;
+  let server: Subject<DemiUploadEvent>;
+  let scan: Subject<DemiUploadStatus>;
+  let removed: number[];
+  let scanning: boolean[];
   let added: AddedImage[][];
   let outside: HTMLInputElement | null;
   // Preview reads the field started; every spec waits for them so none finishes during the next spec.
@@ -30,8 +33,10 @@ describe('UpdateImageFieldComponent', () => {
       read.call(this, file);
     });
     server = new Subject();
-    documentService = jasmine.createSpyObj('DocumentService', ['addWithProgress']);
-    documentService.addWithProgress.and.returnValue(server);
+    scan = new Subject();
+    documentService = jasmine.createSpyObj('DocumentService', ['upload', 'statusOf']);
+    documentService.upload.and.returnValue(server);
+    documentService.statusOf.and.callFake(() => scan);
     TestBed.configureTestingModule({
       imports: [UpdateImageFieldComponent],
       providers: [
@@ -41,13 +46,17 @@ describe('UpdateImageFieldComponent', () => {
       ]
     });
     fixture = TestBed.createComponent(UpdateImageFieldComponent);
-    const inputs = { idPrefix: 'image', heading: 'Photos', max: 5, projectId: 'p1' };
+    const inputs = { idPrefix: 'image', heading: 'Photos', max: 5, projectId: 'demi-p1' };
     Object.entries(inputs).forEach(([name, value]) => fixture.componentRef.setInput(name, value));
     added = [];
+    removed = [];
+    scanning = [];
+    fixture.componentInstance.removed.subscribe(index => removed.push(index));
+    fixture.componentInstance.scanningChange.subscribe(value => scanning.push(value));
     // Add the row the way the Update form does, so focus has somewhere to go.
     fixture.componentInstance.added.subscribe(images => {
       added.push(images);
-      fixture.componentRef.setInput('rows', [...fixture.componentInstance.rows(), ...images.map(({ doc }) => row(doc._id))]);
+      fixture.componentRef.setInput('rows', [...fixture.componentInstance.rows(), ...images.map(({ doc }) => row(doc.id))]);
       fixture.detectChanges();
     });
     fixture.detectChanges();
@@ -61,7 +70,7 @@ describe('UpdateImageFieldComponent', () => {
 
   const text = (): string => fixture.nativeElement.textContent;
   const query = (selector: string) => fixture.nativeElement.querySelector(selector);
-  const sentForm = (): FormData => documentService.addWithProgress.calls.mostRecent().args[0];
+  const sent = () => documentService.upload.calls.mostRecent().args;
 
   function choose(...files: File[]) {
     const input: HTMLInputElement = query('input[type=file]');
@@ -72,7 +81,7 @@ describe('UpdateImageFieldComponent', () => {
     fixture.detectChanges();
   }
 
-  function respond(event: HttpEvent<any>) {
+  function respond(event: DemiUploadEvent) {
     server.next(event);
     fixture.detectChanges();
   }
@@ -83,34 +92,35 @@ describe('UpdateImageFieldComponent', () => {
   }
 
   describe('checking the file', () => {
-    it('uploads a picked image to the project as an Update image', () => {
+    it('uploads a picked image to DEMI intake under the parent as an Update image', () => {
       choose(image('dam.jpg'));
-      expect(sentForm().get('project')).toBe('p1');
-      expect(sentForm().get('documentSource')).toBe('UPDATE');
-      expect((sentForm().get('upfile') as File).name).toBe('dam.jpg');
+      const [file, request] = sent();
+      expect(file.name).toBe('dam.jpg');
+      expect(request.projectId).toBe('demi-p1');
+      expect(request.fields).toEqual(jasmine.objectContaining({ documentSource: 'UPDATE', documentFileName: 'dam.jpg', displayName: 'dam.jpg' }));
     });
 
     it('refuses a file whose name does not match its type, without uploading it', () => {
       choose(image('dam.png', 'image/jpeg'));
       expect(text()).toContain('Not a JPG, PNG, WebP or GIF image, or its name does not match its type.');
-      expect(documentService.addWithProgress).not.toHaveBeenCalled();
+      expect(documentService.upload).not.toHaveBeenCalled();
     });
 
     it('refuses a file that is not an image', () => {
       choose(image('notes.txt', 'text/plain'));
       expect(text()).toContain('Not a JPG, PNG, WebP or GIF image');
-      expect(documentService.addWithProgress).not.toHaveBeenCalled();
+      expect(documentService.upload).not.toHaveBeenCalled();
     });
 
     it('refuses an image over 10 MB', () => {
       choose(image('big.jpg', 'image/jpeg', 10 * MB + 1));
       expect(text()).toContain('Larger than 10 MB.');
-      expect(documentService.addWithProgress).not.toHaveBeenCalled();
+      expect(documentService.upload).not.toHaveBeenCalled();
     });
 
     it('accepts an image of exactly 10 MB', () => {
       choose(image('big.jpg', 'image/jpeg', 10 * MB));
-      expect(documentService.addWithProgress).toHaveBeenCalledTimes(1);
+      expect(documentService.upload).toHaveBeenCalledTimes(1);
     });
 
     it('does nothing until a project is picked', () => {
@@ -124,7 +134,7 @@ describe('UpdateImageFieldComponent', () => {
   describe('while uploading', () => {
     it('shows upload progress', () => {
       choose(image());
-      respond({ type: HttpEventType.UploadProgress, loaded: 50, total: 200 });
+      respond({ kind: 'progress', percent: 25 });
       expect(text()).toContain('Uploading, 25%');
       expect(query('[role=progressbar]').getAttribute('aria-valuenow')).toBe('25');
     });
@@ -136,17 +146,10 @@ describe('UpdateImageFieldComponent', () => {
       expect(text()).toContain('Upload failed. Network down');
     });
 
-    it('treats a reply with no document as a failure', () => {
-      choose(image());
-      respond(new HttpResponse({ body: null }));
-      expect(text()).toContain('Upload failed. The server returned no document.');
-      expect(query('button[aria-label="Dismiss dam.jpg"]')).not.toBeNull();
-      expect(added).toEqual([]);
-    });
-
     it('removes a failed upload when dismissed', () => {
       choose(image());
-      respond(new HttpResponse({ body: null }));
+      server.error(new Error('Network down'));
+      fixture.detectChanges();
       query('button[aria-label="Dismiss dam.jpg"]').click();
       fixture.detectChanges();
       expect(text()).not.toContain('Upload failed');
@@ -162,16 +165,16 @@ describe('UpdateImageFieldComponent', () => {
     it('hands the saved document to the form as an Update image with its data: URL preview', async () => {
       choose(image());
       await previewsRead();
-      respond(new HttpResponse({ body: { _id: 'n1', displayName: 'dam.jpg' } }));
+      respond({ kind: 'done', document: { id: 'n1', displayName: 'dam.jpg', documentSource: 'UPDATE' } });
       expect(added.length).toBe(1);
-      expect(added[0][0].doc).toEqual({ _id: 'n1', displayName: 'dam.jpg', documentSource: 'UPDATE', read: [] });
+      expect(added[0][0].doc).toEqual({ id: 'n1', displayName: 'dam.jpg', documentSource: 'UPDATE', read: [] });
       expect(added[0][0].src).toMatch(/^data:image\/jpeg;base64,/);
       expect(query('[role=progressbar]')).toBeNull();
     });
   });
 
   describe('focus after an upload', () => {
-    const saved = () => respond(new HttpResponse({ body: { _id: 'n1', displayName: 'dam.jpg' } }));
+    const saved = () => respond({ kind: 'done', document: { id: 'n1', displayName: 'dam.jpg', documentSource: 'UPDATE' } });
     const focusedId = () => (document.activeElement as HTMLElement).id;
 
     it('moves to the new row alt text when nothing else has focus', fakeAsync(() => {
@@ -201,7 +204,8 @@ describe('UpdateImageFieldComponent', () => {
 
     it('moves to the upload button after a failed upload is dismissed', fakeAsync(() => {
       choose(image());
-      respond(new HttpResponse({ body: null }));
+      server.error(new Error('Network down'));
+      fixture.detectChanges();
       query('button[aria-label="Dismiss dam.jpg"]').click();
       fixture.detectChanges();
       flush();
@@ -233,6 +237,55 @@ describe('UpdateImageFieldComponent', () => {
       flush();
       expect(focusedId()).toBe('imageHeading');
     }));
+  });
+
+  describe('virus scan', () => {
+    const scanState = (scanStatus: DemiUploadStatus['scanStatus'], scanRejectReason: string | null = null): DemiUploadStatus =>
+      ({ documentId: 'n1', scanStatus, scanRejectReason, scannedAt: null, createdAt: '2026-11-27T00:00:00.000Z' });
+
+    function uploadOne() {
+      choose(image());
+      fixture.componentRef.setInput('docs', new Map([['n1', { id: 'n1', displayName: 'dam.jpg', documentSource: 'UPDATE', read: [] }]]));
+      respond({ kind: 'done', document: { id: 'n1', displayName: 'dam.jpg', documentSource: 'UPDATE' } });
+    }
+
+    it('marks a fresh upload as scanning until the scan clears it', () => {
+      uploadOne();
+      expect(query('#image0Status').textContent).toContain('Scanning');
+      expect(scanning).toEqual([false, true]);
+
+      scan.next(scanState('clean'));
+      fixture.detectChanges();
+
+      expect(query('#image0Status').textContent).toContain('Goes public');
+      expect(scanning).toEqual([false, true, false]);
+    });
+
+    it('checks a scanning image again until the scan settles it', fakeAsync(() => {
+      uploadOne();
+      scan.next(scanState('pending'));
+      tick(SCAN_POLL_MS);
+      expect(documentService.statusOf).toHaveBeenCalledTimes(2);
+      discardPeriodicTasks();
+      flush();
+    }));
+
+    it('takes a blocked image off the Update and says why', () => {
+      uploadOne();
+
+      scan.next(scanState('rejected', 'malware'));
+      fixture.detectChanges();
+
+      expect(removed).toEqual([0]);
+      expect(text()).toContain('dam.jpg: Blocked by the virus scan: malware');
+      expect(scanning).toEqual([false, true, false]);
+    });
+
+    it('checks a saved image DEMI does not return, and leaves Eagle ids alone', () => {
+      fixture.componentRef.setInput('rows', [row('n1'), row('5a0000000000000000000001')]);
+      fixture.detectChanges();
+      expect(documentService.statusOf.calls.allArgs()).toEqual([['n1']]);
+    });
   });
 
   describe('alt text description', () => {

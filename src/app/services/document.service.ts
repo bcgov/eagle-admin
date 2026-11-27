@@ -155,25 +155,6 @@ export class DocumentService {
     );
   }
 
-  add(formData: FormData, publish = false): Observable<Document> {
-    return this.api.post<Document>(this.addPath(publish), formData).pipe(
-      catchError(error => this.api.handleError(error))
-    );
-  }
-
-  /** Same as add(), but emits upload progress events before the saved document. */
-  addWithProgress(formData: FormData): Observable<HttpEvent<Document>> {
-    return this.api.post<HttpEvent<Document>>(this.addPath(false), formData, { reportProgress: true, observe: 'events' }).pipe(
-      catchError(error => this.api.handleError(error))
-    );
-  }
-
-  private addPath(publish: boolean): string {
-    const fields = ['documentFileName', 'internalOriginalName', 'displayName', 'internalURL', 'internalMime', 'isFeatured'];
-    const qs = `document?fields=${this.api.buildValues(fields)}`;
-    return publish ? `${qs}&publish=${publish}` : qs;
-  }
-
   // Eagle ids write through eagle-api, which pushes to DEMI: DEMI never sends a write on an Eagle-owned
   // row back to Eagle, so the next push would undo it. Other ids are DEMI-created rows.
 
