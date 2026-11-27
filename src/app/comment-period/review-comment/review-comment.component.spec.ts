@@ -190,6 +190,15 @@ describe('ReviewCommentComponent', () => {
     expect(attachmentButton('Publish').getAttribute('aria-disabled')).toBe('true');
   });
 
+  it('leaves attachment Publish on for an id DEMI has no scan state for', () => {
+    const listed = { id: 'demi-doc', eaoStatus: 'Pending' } as DemiDocument;
+    create(reviewComment({ documents: [listed.id, 'intake-1'], documentsList: [listed] }),
+      throwError(() => Object.assign(new Error('404 - Not Found'), { status: 404 })));
+    answerNextPending(1);
+
+    expect(attachmentButton('Publish').getAttribute('aria-disabled')).not.toBe('true');
+  });
+
   it('lists no scan row for an attachment the scan cleared after the comment loaded', () => {
     const listed = { id: 'demi-doc', eaoStatus: 'Pending' } as DemiDocument;
     create(reviewComment({ documents: [listed.id, 'intake-1'], documentsList: [listed] }), of(scanState('intake-1', 'clean')));
