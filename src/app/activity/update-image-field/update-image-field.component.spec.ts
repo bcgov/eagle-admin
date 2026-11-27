@@ -294,6 +294,12 @@ describe('UpdateImageFieldComponent', () => {
       expect(query('#image0Status').textContent).toContain('Scanning');
     });
 
+    it('stops scanning an image DEMI has no scan state for', () => {
+      documentService.statusOf.and.returnValue(throwError(() => Object.assign(new Error('404 - Not Found'), { status: 404 })));
+      uploadOne();
+      expect(query('#image0Status').textContent).toContain('Goes public');
+    });
+
     it('checks a saved image DEMI does not return, and leaves Eagle ids alone', () => {
       fixture.componentRef.setInput('rows', [row('n1'), row('5a0000000000000000000001')]);
       fixture.detectChanges();
