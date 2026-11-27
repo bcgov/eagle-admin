@@ -121,5 +121,6 @@ export interface DemiPendingUpload {
   scannedAt: string | null;
 }
 
-/** Fields staff may change through `PUT /documents/:id`. */
-export type DemiDocumentChanges = Partial<DemiIntakeFields> & Partial<Pick<DemiDocument, 'sortOrder' | 'eaoStatus' | 'isFeatured'>>;
+/** Fields staff may change through `PUT /documents/:id`, with the List labels DEMI stores beside the ids. */
+export type DemiDocumentChanges = Partial<DemiIntakeFields> & Partial<Pick<DemiDocument,
+  'sortOrder' | 'eaoStatus' | 'isFeatured' | 'type' | 'milestone' | 'documentAuthorType' | 'projectPhase'>>;

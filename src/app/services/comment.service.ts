@@ -1,18 +1,18 @@
 import { Injectable, inject } from '@angular/core';
 import { EMPTY, Observable, of, forkJoin } from 'rxjs';
-import { mergeMap, map, catchError } from 'rxjs/operators';
+import { mergeMap, map, catchError, filter, last } from 'rxjs/operators';
 
 import { DemiApiService } from './demi-api.service';
-import { DocumentService } from './document.service';
+import { DocumentService, UPLOAD_TOO_LARGE } from './document.service';
 import { LoadingStateService } from './loading-state.service';
 import { LoggingService } from './logging.service';
 import { ToastService } from './toast.service';
 import { withLoading } from 'src/app/shared/utils/rxjs-operators';
 import { pickFields } from 'src/app/shared/utils/utils';
 
-import { Document } from '../models/document';
 import { DemiComment, DemiCommentQuery, NextPendingComment } from '../models/demi/comment';
 import { DemiList } from '../models/demi/demi-list';
+import { DemiDocument, DemiUploadEvent, DemiUploadRequest, MAX_UPLOAD_BYTES } from '../models/demi/document';
 
 // DEMI's comment POST and PUT take only these (domain/comments.js CREATE_SCHEMA, UPDATE_SCHEMA); any other key is a 400.
 const CREATE_FIELDS = [
@@ -30,16 +30,32 @@ const MAX_LENGTHS: Record<string, number> = {
   eaoNotes: 10000, proponentNotes: 10000, publishedNotes: 10000, rejectedNotes: 10000, rejectedReason: 10000
 };
 const MAX_DOCUMENTS = 100;
+// Eagle's Rejected leaves an attachment readable by staff only, which is DEMI level 2.
+const REJECT_REASON = 'Comment attachment rejected';
 
 /** A new comment as DEMI's POST takes it; `periodId` is the period's DEMI id. */
 export type CommentCreate = Partial<Pick<DemiComment, Exclude<typeof CREATE_FIELDS[number], 'periodId'>>> & { periodId: string };
 
-/** An attachment whose publish state the review sets, by Eagle document id. */
-export type ReviewedDocument = Pick<Document, '_id' | 'eaoStatus'>;
+/** A file to attach and the intake request it goes with. */
+export interface CommentAttachment {
+  file: File;
+  request: DemiUploadRequest;
+}
+
+/** An attachment whose publish state the review sets, by its DEMI `id`. */
+export type ReviewedDocument = Pick<DemiDocument, 'id' | 'eaoStatus'>;
 
 function tooLong(body: Record<string, unknown>): string | null {
   const field = Object.keys(MAX_LENGTHS).find(key => typeof body[key] === 'string' && (body[key] as string).length > MAX_LENGTHS[key]);
   return field ? `${field}: must be at most ${MAX_LENGTHS[field]} characters` : null;
+}
+
+function refusal(body: Record<string, unknown>, attachments: CommentAttachment[]): string | null {
+  if (attachments.length > MAX_DOCUMENTS) {
+    return `documents: at most ${MAX_DOCUMENTS} attachments`;
+  }
+  const tooLarge = attachments.find(({ file }) => file.size > MAX_UPLOAD_BYTES);
+  return tooLarge ? `${tooLarge.file.name}: ${UPLOAD_TOO_LARGE}` : tooLong(body);
 }
 
 @Injectable({ providedIn: 'root' })
@@ -51,29 +67,35 @@ export class CommentService {
   private logger = inject(LoggingService);
 
   /**
-   * Uploads the attachments to eagle-api, then creates the comment in DEMI with their ids in `documents`.
+   * Uploads the attachments to DEMI intake, then creates the comment with their ids in `documents`.
+   * It does not wait for the virus scan: each attachment stays hidden until the scan clears it.
    * A refused add shows the reason and completes with no value, so the form stays open.
    */
-  add(comment: CommentCreate, documentForms: Array<FormData> = []): Observable<DemiComment> {
+  add(comment: CommentCreate, attachments: CommentAttachment[] = []): Observable<DemiComment> {
     const body = pickFields(comment, CREATE_FIELDS);
-    const refused = documentForms.length > MAX_DOCUMENTS ? `documents: at most ${MAX_DOCUMENTS} attachments` : tooLong(body);
+    const refused = refusal(body, attachments);
     if (refused) {
       return this.writeFailed('add', new Error(refused));
     }
-    const uploads$ = documentForms.length
-      ? forkJoin(documentForms.map(form => this.documentService.add(form)))
-      : of([] as Document[]);
+    const uploads$ = attachments.length
+      ? forkJoin(attachments.map(({ file, request }) => this.documentService.upload(file, request).pipe(
+        filter((event): event is Extract<DemiUploadEvent, { kind: 'done' }> => event.kind === 'done'),
+        last(),
+        map(event => event.document.id)
+      )))
+      : of([] as string[]);
     return uploads$.pipe(
-      mergeMap(uploaded => this.demi.create<DemiComment>('comments', {
+      mergeMap(documentIds => this.demi.create<DemiComment>('comments', {
         ...body,
-        ...(uploaded.length > 0 && { documents: uploaded.map(document => document._id) })
+        ...(documentIds.length > 0 && { documents: documentIds })
       })),
       catchError(error => this.writeFailed('add', error))
     );
   }
 
   /**
-   * Writes the DEMI-writable fields to the row `comment.id`, then each attachment's publish state through eagle-api.
+   * Writes the DEMI-writable fields to the row `comment.id`, then each attachment's publish state.
+   * A rejected attachment goes back to staff only.
    * Emits the saved row; fails as `add` does, but names a failed attachment update after a saved PUT.
    */
   save(comment: Partial<DemiComment> & Pick<DemiComment, 'id'>, documents: ReviewedDocument[] = []): Observable<DemiComment> {
@@ -81,9 +103,9 @@ export class CommentService {
       mergeMap(saved => {
         const publishes = documents.flatMap(document => {
           if (document.eaoStatus === 'Published') {
-            return [this.documentService.publish(document._id)];
+            return [this.documentService.publish(document.id)];
           }
-          return document.eaoStatus === 'Rejected' ? [this.documentService.unPublish(document._id)] : [];
+          return document.eaoStatus === 'Rejected' ? [this.documentService.unPublish(document.id, REJECT_REASON)] : [];
         });
         if (!publishes.length) {
           return of(saved);

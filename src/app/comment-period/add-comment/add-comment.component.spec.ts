@@ -8,6 +8,7 @@ import { DocumentService } from 'src/app/services/document.service';
 import { KeycloakService } from 'src/app/services/keycloak.service';
 import { LoggingService } from 'src/app/services/logging.service';
 import { ToastService } from 'src/app/services/toast.service';
+import { of } from 'rxjs';
 
 const ROUTE_PERIOD_ID = '598b6eb61ecbc9001dfeba55';
 const DEMI_PERIOD_ID = '0b9a4f8e-6c1d-4f2a-9e3b-7d5c2a1f0e44';
@@ -32,7 +33,7 @@ describe('AddCommentComponent', () => {
         provideHttpClientTesting(),
         { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api' } },
         { provide: KeycloakService, useValue: { keycloakEnabled: true } },
-        { provide: DocumentService, useValue: jasmine.createSpyObj('DocumentService', ['add']) },
+        { provide: DocumentService, useValue: jasmine.createSpyObj('DocumentService', ['upload']) },
         { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['error', 'success']) },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['debug', 'error']) }
       ]
@@ -40,7 +41,7 @@ describe('AddCommentComponent', () => {
     http = TestBed.inject(HttpTestingController);
     toast = TestBed.inject(ToastService) as jasmine.SpyObj<ToastService>;
     fixture = TestBed.createComponent(AddCommentComponent);
-    fixture.componentRef.setInput('project', { _id: null, name: 'Test Project' });
+    fixture.componentRef.setInput('project', { _id: 'p1', demiId: 'demi-p1', legislationYear: 2018, name: 'Test Project' });
     setPeriod(false);
     fixture.componentRef.setInput('commentPeriodId', ROUTE_PERIOD_ID);
     fixture.detectChanges();
@@ -67,6 +68,24 @@ describe('AddCommentComponent', () => {
     req.flush({ id: 'new' });
     expect(navigate).toHaveBeenCalledWith(['/p', 'p1', 'cp', ROUTE_PERIOD_ID]);
   });
+  it('uploads each attachment to intake under the DEMI project and adds the comment with its intake id', () => {
+    spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+    const documents = TestBed.inject(DocumentService) as jasmine.SpyObj<DocumentService>;
+    documents.upload.and.returnValue(of({ kind: 'done', document: { id: 'intake-a', documentSource: 'COMMENT' } }));
+    const file = new File(['%PDF'], 'a.pdf');
+    fixture.componentInstance.addDocuments([file]);
+
+    fixture.componentInstance.onSubmit();
+
+    expect(documents.upload).toHaveBeenCalledOnceWith(file, {
+      projectId: 'demi-p1',
+      fields: jasmine.objectContaining({ documentFileName: 'a.pdf', documentSource: 'COMMENT', documentAuthor: 'Anonymous', legislation: 2018 })
+    });
+    const req = http.expectOne('/demi/api/comments');
+    expect(req.request.body.documents).toEqual(['intake-a']);
+    req.flush({ id: 'new' });
+  });
+
   it('sends rejection notes as rejectedNotes', () => {
     spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     fixture.componentInstance.setEaoStatus('Rejected');
