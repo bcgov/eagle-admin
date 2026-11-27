@@ -3,18 +3,28 @@ import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http'
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { firstValueFrom, of, throwError } from 'rxjs';
 
-import { CommentService } from './comment.service';
+import { CommentAttachment, CommentService } from './comment.service';
 import { ConfigService } from './config.service';
 import { DocumentService } from './document.service';
 import { KeycloakService } from './keycloak.service';
 import { LoggingService } from './logging.service';
 import { ToastService } from './toast.service';
-import { Document } from '../models/document';
 import { DemiComment } from '../models/demi/comment';
-import { DemiDocument } from '../models/demi/document';
+import { DemiDocument, DemiUploadEvent, MAX_UPLOAD_BYTES } from '../models/demi/document';
 
 const EAGLE_COMMENT = '5e0a6c1b2e3f4a5b6c7d8e01';
 const EAGLE_PERIOD = '5d0a6c1b2e3f4a5b6c7d8e9f';
+
+function attachment(name: string, size = 10): CommentAttachment {
+  return {
+    file: new File(['x'.repeat(size)], name),
+    request: { projectId: 'demi-project', fields: { documentFileName: name, documentSource: 'COMMENT' } }
+  };
+}
+
+function uploaded(id: string): DemiUploadEvent[] {
+  return [{ kind: 'progress', percent: 50 }, { kind: 'done', document: { id, documentSource: 'COMMENT' } }];
+}
 
 function nativeComment(overrides: Partial<DemiComment> = {}): DemiComment {
   return {
@@ -41,7 +51,7 @@ describe('CommentService', () => {
         { provide: KeycloakService, useValue: { keycloakEnabled: true } },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'warn', 'info', 'debug']) },
         { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['error', 'success']) },
-        { provide: DocumentService, useValue: jasmine.createSpyObj('DocumentService', ['add', 'publish', 'unPublish']) }
+        { provide: DocumentService, useValue: jasmine.createSpyObj('DocumentService', ['upload', 'publish', 'unPublish']) }
       ]
     });
     service = TestBed.inject(CommentService);
@@ -139,15 +149,35 @@ describe('CommentService', () => {
   });
 
   describe('writes', () => {
-    it('add uploads the attachments, then POSTs the comment to DEMI with their ids in documents', () => {
-      documents.add.and.returnValue(of({ _id: 'doc1' } as Document));
+    it('add uploads the attachments to intake, then POSTs the comment with their intake ids in documents', () => {
+      const files = [attachment('a.pdf'), attachment('b.pdf')];
+      documents.upload.and.returnValues(of(...uploaded('intake-a')), of(...uploaded('intake-b')));
 
-      service.add({ periodId: 'demi-period', comment: 'Too loud', eaoStatus: 'Pending' }, [new FormData()]).subscribe();
+      service.add({ periodId: 'demi-period', comment: 'Too loud', eaoStatus: 'Pending' }, files).subscribe();
 
+      expect(documents.upload).toHaveBeenCalledWith(files[0].file, files[0].request);
       const req = http.expectOne('/demi/api/comments');
       expect(req.request.method).toBe('POST');
-      expect(req.request.body).toEqual({ periodId: 'demi-period', comment: 'Too loud', eaoStatus: 'Pending', documents: ['doc1'] });
+      expect(req.request.body).toEqual({ periodId: 'demi-period', comment: 'Too loud', eaoStatus: 'Pending', documents: ['intake-a', 'intake-b'] });
       req.flush(nativeComment());
+    });
+
+    it('a failed attachment upload adds no comment', () => {
+      documents.upload.and.returnValue(throwError(() => new Error('Upload of a.pdf failed: 403')));
+
+      service.add({ periodId: 'demi-period' }, [attachment('a.pdf')]).subscribe();
+
+      http.expectNone('/demi/api/comments');
+      expect(toast.error).toHaveBeenCalledWith('Failed to add comment. Upload of a.pdf failed: 403');
+    });
+
+    it('a file the virus scan cannot check is refused before any upload', () => {
+      const big = { ...attachment('big.mp4'), file: { name: 'big.mp4', size: MAX_UPLOAD_BYTES + 1 } as File };
+
+      service.add({ periodId: 'demi-period' }, [attachment('a.pdf'), big]).subscribe();
+
+      expect(documents.upload).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith('Failed to add comment. big.mp4: Over 2 GB. The virus scan cannot check files this large.');
     });
 
     it('a refused add toasts DEMI\'s field message and emits nothing', async () => {
@@ -173,32 +203,32 @@ describe('CommentService', () => {
       req.flush(nativeComment());
     });
 
-    it('publishes and unpublishes the reviewed attachments, then emits the saved comment', async () => {
+    it('publishes and rejects the reviewed attachments by DEMI id, then emits the saved comment', async () => {
       documents.publish.and.returnValue(of({} as DemiDocument));
       documents.unPublish.and.returnValue(of({} as DemiDocument));
 
       const result = firstValueFrom(service.save(nativeComment(), [
-        { _id: 'shown', eaoStatus: 'Published' }, { _id: 'hidden', eaoStatus: 'Rejected' }
+        { id: 'shown', eaoStatus: 'Published' }, { id: 'hidden', eaoStatus: 'Rejected' }
       ]));
 
       http.expectOne(`/demi/api/comments/${EAGLE_COMMENT}`).flush(nativeComment({ comment: 'saved' }));
       expect(documents.publish).toHaveBeenCalledWith('shown');
-      expect(documents.unPublish).toHaveBeenCalledWith('hidden');
+      expect(documents.unPublish).toHaveBeenCalledWith('hidden', 'Comment attachment rejected');
       expect((await result).comment).toBe('saved');
     });
 
     it('an over-limit comment is refused before any upload', () => {
-      service.add({ periodId: 'demi-period', comment: 'x'.repeat(50001) }, [new FormData()]).subscribe();
+      service.add({ periodId: 'demi-period', comment: 'x'.repeat(50001) }, [attachment('a.pdf')]).subscribe();
 
-      expect(documents.add).not.toHaveBeenCalled();
+      expect(documents.upload).not.toHaveBeenCalled();
       http.expectNone(() => true);
       expect(toast.error).toHaveBeenCalledWith('Failed to add comment. comment: must be at most 50000 characters');
     });
 
     it('more than 100 attachments are refused before any upload', () => {
-      service.add({ periodId: 'demi-period' }, Array.from({ length: 101 }, () => new FormData())).subscribe();
+      service.add({ periodId: 'demi-period' }, Array.from({ length: 101 }, (_, i) => attachment(`${i}.pdf`))).subscribe();
 
-      expect(documents.add).not.toHaveBeenCalled();
+      expect(documents.upload).not.toHaveBeenCalled();
       http.expectNone(() => true);
       expect(toast.error).toHaveBeenCalledWith('Failed to add comment. documents: at most 100 attachments');
     });
@@ -206,14 +236,14 @@ describe('CommentService', () => {
     it('a saved comment whose attachment publish fails says the comment saved', () => {
       documents.publish.and.returnValue(throwError(() => new Error('eagle-api down')));
 
-      service.save(nativeComment(), [{ _id: 'shown', eaoStatus: 'Published' }]).subscribe();
+      service.save(nativeComment(), [{ id: 'shown', eaoStatus: 'Published' }]).subscribe();
       http.expectOne(`/demi/api/comments/${EAGLE_COMMENT}`).flush(nativeComment());
 
       expect(toast.error).toHaveBeenCalledOnceWith('Comment saved, but its attachments were not updated. eagle-api down');
     });
 
     it('a refused save publishes no attachments', () => {
-      service.save(nativeComment(), [{ _id: 'shown', eaoStatus: 'Published' }]).subscribe();
+      service.save(nativeComment(), [{ id: 'shown', eaoStatus: 'Published' }]).subscribe();
 
       http.expectOne(`/demi/api/comments/${EAGLE_COMMENT}`).flush(
         { error: 'Invalid request body.', fields: { body: 'must name at least one field' } },

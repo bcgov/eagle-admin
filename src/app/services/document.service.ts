@@ -205,11 +205,11 @@ export class DocumentService {
       : this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 4, confirm: true, reason: PUBLISH_REASON });
   }
 
-  /** Back to level 2 (all staff), as an Eagle unpublish leaves it. */
-  unPublish(id: string): Observable<DemiDocument | Document> {
+  /** Back to level 2 (all staff), as an Eagle unpublish leaves it. DEMI audits `reason`; eagle-api takes none. */
+  unPublish(id: string, reason = UNPUBLISH_REASON): Observable<DemiDocument | Document> {
     return isEagleId(id)
       ? this.eagleWrite(this.api.put<Document>(`document/${id}/unpublish`, {}))
-      : this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 2, reason: UNPUBLISH_REASON });
+      : this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 2, reason });
   }
 
   feature(id: string): Observable<DemiDocument | Document> {

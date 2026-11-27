@@ -9,7 +9,7 @@ import { RouterModule } from '@angular/router';
 import { NgbDatepickerModule } from '@ng-bootstrap/ng-bootstrap';
 import { FileUploadComponent } from '../../file-upload/file-upload.component';
 import { LegacyCommentPeriod } from 'src/app/comment-periods/comment-period-legacy';
-import { CommentCreate, CommentService } from 'src/app/services/comment.service';
+import { CommentAttachment, CommentCreate, CommentService } from 'src/app/services/comment.service';
 import { convertJSDateToNGBDate, convertFormGroupNGBDateToJSDate, routeParentId } from 'src/app/shared/utils/utils';
 import { Document } from 'src/app/models/document';
 import { DateTime } from 'luxon';
@@ -134,7 +134,7 @@ export class AddCommentComponent implements OnInit {
       comment.eaoStatus = 'Pending';
     }
 
-    this.commentService.add(comment, this.setDocumentForm())
+    this.commentService.add(comment, this.attachments())
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false))
@@ -208,28 +208,23 @@ export class AddCommentComponent implements OnInit {
     }
   }
 
-  private setDocumentForm() {
-    const docForms = [];
-    this.documents.map(doc => {
-      const formData = new FormData();
-      formData.append('upfile', doc.upfile);
-      formData.append('project', this.project()._id);
-      formData.append('documentFileName', doc.documentFileName);
-      formData.append('internalOriginalName', doc.internalOriginalName);
-      formData.append('documentSource', 'COMMENT');
-      formData.append('dateUploaded', DateTime.now().toUTC().toISO());
-      formData.append('datePosted', DateTime.now().toUTC().toISO());
-      formData.append('documentAuthor', this.addCommentForm.get('authorText').value);
-
-      if (this.route.snapshot.paramMap.has('projId')) {
-        formData.append('legislation', this.project().legislationYear.toString());
+  private attachments(): CommentAttachment[] {
+    const now = DateTime.now().toUTC().toISO();
+    const legislation = this.route.snapshot.paramMap.has('projId') ? { legislation: Number(this.project().legislationYear) } : {};
+    return this.documents.map(doc => ({
+      file: doc.upfile,
+      request: {
+        projectId: this.project().demiId,
+        fields: {
+          documentFileName: doc.documentFileName,
+          documentSource: 'COMMENT',
+          dateUploaded: now,
+          datePosted: now,
+          documentAuthor: this.addCommentForm.get('authorText').value,
+          ...legislation
+        }
       }
-
-      // todo add authorType? selector?
-      docForms.push(formData);
-    });
-
-    return docForms;
+    }));
   }
 
 
