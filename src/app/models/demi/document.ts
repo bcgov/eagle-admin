@@ -118,6 +118,7 @@ export interface DemiPendingUpload {
   scanRejectReason: string | null;
   /** Why a cleared file asked to publish was not, such as `project-not-public`. */
   publishRefused?: string | null;
+  publishOnRelease?: boolean;
   createdAt: string;
   scannedAt: string | null;
 }

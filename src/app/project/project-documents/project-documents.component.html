@@ -44,6 +44,7 @@
       </div>
     </div>
   </h1>
+  <app-intake-status [projectId]="currentProject?.demiId" />
   <form #f="ngForm" class="search-form ui form" (ngSubmit)="onSubmit()">
     <div class="search-area">
       <div class="input-group main-search-field">

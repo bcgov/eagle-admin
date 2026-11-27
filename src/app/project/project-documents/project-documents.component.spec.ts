@@ -24,7 +24,7 @@ describe('ProjectDocumentsComponent Actions menu', () => {
         provideRouter([]),
         { provide: ConfigService, useValue: { lists: [], ensureListsLoaded: () => Promise.resolve() } },
         { provide: StorageService, useValue: { currentProjectData: { _id: 'proj123', demiId: '7', name: 'Test Project' }, state: {} } },
-        { provide: DocumentService, useValue: { listNative: () => of({ rows: [], total: 0 }) } },
+        { provide: DocumentService, useValue: { listNative: () => of({ rows: [], total: 0 }), pendingFor: () => of([]) } },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['log', 'warn', 'error']) }
       ]
     }).compileComponents();
@@ -99,8 +99,9 @@ describe('ProjectDocumentsComponent paging and sort', () => {
   // Loads the page with the given rows on page 3 and total match count.
   function load(rows: any[], total: number, params: object = urlParams) {
     storage = { currentProjectData: { _id: 'p1', demiId: '7', legislationYear: 2002 }, state: {} };
-    documentService = jasmine.createSpyObj('DocumentService', ['listNative', 'publish', 'unPublish', 'delete', 'downloadNative']);
+    documentService = jasmine.createSpyObj('DocumentService', ['listNative', 'publish', 'unPublish', 'delete', 'downloadNative', 'pendingFor']);
     documentService.listNative.and.returnValue(of({ rows, total }));
+    documentService.pendingFor.and.returnValue(of([]));
     documentService.publish.and.returnValue(of({} as any));
     documentService.unPublish.and.returnValue(of({} as any));
     documentService.delete.and.returnValue(of({} as any));
