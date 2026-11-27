@@ -718,7 +718,7 @@ describe('AddEditActivityComponent', () => {
       footerButton('Preview').click();
       TestBed.inject(ApplicationRef).tick();
       const figures = Array.from(document.querySelectorAll('ngb-modal-window .row figure'));
-      expect(figures.map(f => f.querySelector('img')!.getAttribute('src'))).toEqual(['/api/document/i1/fetch/dam.jpg', 'data:image/png;base64,AA==']);
+      expect(figures.map(f => f.querySelector('img')!.getAttribute('src'))).toEqual(['/demi-search/documents/i1/download', 'data:image/png;base64,AA==']);
       expect(figures.map(f => f.querySelector('img')!.getAttribute('alt'))).toEqual(['Dam', 'New']);
       expect(figures.map(f => f.querySelector('figcaption')?.textContent!.trim() ?? null)).toEqual(['Spillway Credit: EAO', null]);
       TestBed.inject(NgbModal).dismissAll();

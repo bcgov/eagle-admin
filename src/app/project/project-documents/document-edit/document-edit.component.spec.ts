@@ -118,7 +118,7 @@ describe('DocumentEditComponent', () => {
 
     button(fixture, 'Save & Unpublish').click();
 
-    const req = http.expectOne('/api/document/eagle-doc-1/unpublish');
+    const req = http.expectOne('/demi/api/documents/eagle-doc-1/level');
     expect(req.request.method).toBe('PUT');
     req.flush({});
     http.expectOne('/api/document/eagle-doc-1').flush({});

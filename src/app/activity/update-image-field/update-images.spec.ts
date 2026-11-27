@@ -59,7 +59,7 @@ describe('update images', () => {
     });
 
     it('uses the public fetch URL for a public document', () => {
-      expect(imageSrc('d1', docs, new Map())).toBe('/api/document/d1/fetch/dam.jpg');
+      expect(imageSrc('d1', docs, new Map())).toBe('/demi-search/documents/d1/download');
     });
 
     it('has no source for a non-public document with no loaded preview', () => {

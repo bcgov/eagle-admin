@@ -11,6 +11,7 @@ import { LoggingService } from './logging.service';
 import { ToastService } from './toast.service';
 import { Document } from '../models/document';
 import { DemiComment } from '../models/demi/comment';
+import { DemiDocument } from '../models/demi/document';
 
 const EAGLE_COMMENT = '5e0a6c1b2e3f4a5b6c7d8e01';
 const EAGLE_PERIOD = '5d0a6c1b2e3f4a5b6c7d8e9f';
@@ -173,8 +174,8 @@ describe('CommentService', () => {
     });
 
     it('publishes and unpublishes the reviewed attachments, then emits the saved comment', async () => {
-      documents.publish.and.returnValue(of(new Document()));
-      documents.unPublish.and.returnValue(of(new Document()));
+      documents.publish.and.returnValue(of({} as DemiDocument));
+      documents.unPublish.and.returnValue(of({} as DemiDocument));
 
       const result = firstValueFrom(service.save(nativeComment(), [
         { _id: 'shown', eaoStatus: 'Published' }, { _id: 'hidden', eaoStatus: 'Rejected' }

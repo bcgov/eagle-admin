@@ -1,28 +1,38 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpEvent } from '@angular/common/http';
-import { Observable, firstValueFrom, of } from 'rxjs';
-import { map, catchError } from 'rxjs/operators';
+import { HttpClient, HttpErrorResponse, HttpEvent, HttpEventType } from '@angular/common/http';
+import { Observable, firstValueFrom, of, throwError } from 'rxjs';
+import { map, catchError, filter, switchMap } from 'rxjs/operators';
 
 import { ApiService } from './api';
 import { Document } from '../models/document';
 import { DemiList } from '../models/demi/demi-list';
-import { DemiDocument, DemiDocumentDownload, DemiDocumentListParams } from '../models/demi/document';
+import {
+  DemiDocument, DemiDocumentChanges, DemiDocumentDownload, DemiDocumentListParams, DemiPendingUpload, DemiUploadEvent,
+  DemiUploadRequest, DemiUploadStatus, DemiUploadTicket, MAX_UPLOAD_BYTES
+} from '../models/demi/document';
+import { ConfigService } from './config.service';
 import { DemiApiService } from './demi-api.service';
 import { LoadingStateService } from './loading-state.service';
 import { LoggingService } from './logging.service';
 import { ToastService } from './toast.service';
 import { withLoading } from 'src/app/shared/utils/rxjs-operators';
-import { encodeString } from '../shared/utils/utils';
 
-/** Admin URL that streams a document inline. */
-export function documentFetchUrl(document: Pick<Document, '_id' | 'documentSource' | 'internalOriginalName' | 'documentFileName'>): string {
-  const filename = document.documentSource === 'COMMENT' ? document.internalOriginalName : document.documentFileName;
-  return `/api/document/${document._id}/fetch/${encodeString(filename, true)}`;
+export const UPLOAD_TOO_LARGE = 'Over 2 GB. The virus scan cannot check files this large.';
+
+const PUBLISH_REASON = 'Published in eagle-admin';
+const UNPUBLISH_REASON = 'Unpublished in eagle-admin';
+const HTTPS_URL = /^https:\/\//i;
+
+/** Edge URL that streams a document. It carries no bearer, so DEMI serves only public documents here. */
+export function documentFetchUrl(document: { id?: string | null; _id?: string | null }): string {
+  return `/demi-search/documents/${encodeURIComponent(document.id || document._id || '')}/download`;
 }
 
 @Injectable({ providedIn: 'root' })
 export class DocumentService {
   private api = inject(ApiService);
+  private http = inject(HttpClient);
+  private config = inject(ConfigService);
   private demiApi = inject(DemiApiService);
   private loadingState = inject(LoadingStateService);
   private toast = inject(ToastService);
@@ -58,7 +68,7 @@ export class DocumentService {
     return this.demiApi.get<DemiDocumentDownload>(`documents/${encodeURIComponent(id)}`, 'download').pipe(
       map(body => {
         const url: unknown = body?.url;
-        if (typeof url === 'string' && /^https:\/\//i.test(url)) {
+        if (typeof url === 'string' && HTTPS_URL.test(url)) {
           return url;
         }
         this.logger.error(`Download URL for document ${id} is missing or not https`, 'DocumentService');
@@ -81,10 +91,67 @@ export class DocumentService {
     window.open(url, '_self');
   }
 
+  /**
+   * Opens a DEMI intake upload readable by all staff, then PUTs the bytes straight to its SAS URL.
+   * The row stays hidden until the virus scan clears it.
+   */
+  upload(file: File, request: DemiUploadRequest): Observable<DemiUploadEvent> {
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return throwError(() => new Error(UPLOAD_TOO_LARGE));
+    }
+    const body = { ...request, fileName: file.name, fileSize: file.size, requestedRead: ['staff'] };
+    return this.demiApi.create<DemiUploadTicket>('intake/uploads', body).pipe(
+      switchMap(ticket => {
+        if (!HTTPS_URL.test(ticket?.uploadUrl ?? '')) {
+          return this.api.handleError(new Error(`Upload URL for ${file.name} is missing or not https`));
+        }
+        return this.putBlob(ticket.uploadUrl, file).pipe(
+          map((event): DemiUploadEvent => event.type === HttpEventType.UploadProgress
+            ? { kind: 'progress', percent: event.total ? Math.round(100 * event.loaded / event.total) : 0 }
+            : { kind: 'done', document: { id: ticket.documentId, ...request.fields } })
+        );
+      })
+    );
+  }
+
+  /** Scan state of one upload, read past the HTTP cache. */
+  statusOf(id: string): Observable<DemiUploadStatus> {
+    return this.demiApi.get<DemiUploadStatus>('intake/uploads', id, { fresh: true });
+  }
+
+  /** The project's uploads still scanning, and those the scan rejected in the last 30 days. `projectId` is the DEMI id. */
+  pendingFor(projectId: string): Observable<DemiPendingUpload[]> {
+    // DemiApiService.list has no cache bypass, and a cached answer would show cleared files as scanning.
+    return this.http.get<DemiPendingUpload[]>(`${this.config.getDemiApiPath()}/intake/uploads`, {
+      params: { projectId },
+      headers: { 'cache-control': 'no-cache' }
+    }).pipe(
+      map(rows => rows ?? []),
+      catchError(err => {
+        this.logger.error(`Pending uploads for project ${projectId} failed to load`, 'DocumentService', err);
+        return this.readFailed('Failed to load uploads waiting for the virus scan.', [] as DemiPendingUpload[]);
+      })
+    );
+  }
+
   // DemiApiService errors are already logged by ApiService.handleError.
   private readFailed<T>(toastMessage: string, fallback: T): Observable<T> {
     this.toast.error(toastMessage);
     return of(fallback);
+  }
+
+  // No bearer: TokenInterceptor adds it only on our own API paths, and the SAS is the only credential.
+  private putBlob(url: string, file: File): Observable<HttpEvent<unknown>> {
+    return this.http.put(url, file, {
+      headers: { 'x-ms-blob-type': 'BlockBlob' },
+      reportProgress: true,
+      observe: 'events'
+    }).pipe(
+      filter(event => event.type === HttpEventType.UploadProgress || event.type === HttpEventType.Response),
+      catchError((err: unknown) => this.api.handleError(err instanceof HttpErrorResponse
+        ? new Error(`Upload of ${file.name} failed: ${err.status || 'network error'}`)
+        : err as Error))
+    );
   }
 
   add(formData: FormData, publish = false): Observable<Document> {
@@ -106,43 +173,38 @@ export class DocumentService {
     return publish ? `${qs}&publish=${publish}` : qs;
   }
 
-  update(formData: FormData, _id: any): Observable<Document> {
-    return this.api.put<Document>(`document/${_id}`, formData).pipe(
-      catchError(error => this.api.handleError(error))
-    );
+  /** `PUT /documents/:id` on DEMI. DEMI by-id routes take the DEMI id or the Eagle id. */
+  update(changes: DemiDocumentChanges, id: string): Observable<DemiDocument>;
+  /** Eagle field names, which only eagle-api reads. */
+  update(formData: FormData, id: string): Observable<Document>;
+  update(changes: DemiDocumentChanges | FormData, id: string): Observable<DemiDocument | Document> {
+    if (changes instanceof FormData) {
+      return this.api.put<Document>(`document/${id}`, changes).pipe(
+        catchError(error => this.api.handleError(error))
+      );
+    }
+    return this.demiApi.update<DemiDocument>('documents', id, changes);
   }
 
-  delete(document: Document): Observable<Document> {
-    return this.api.delete<Document>(`document/${document._id}`).pipe(
-      catchError(error => this.api.handleError(error))
-    );
+  /** DEMI flags the row deleted; a legacy row passes its `_id`. */
+  delete(document: string | Pick<Document, '_id'>): Observable<DemiDocument> {
+    return this.demiApi.remove<DemiDocument>('documents', typeof document === 'string' ? document : document._id);
   }
 
-  publish(docId: string): Observable<Document> {
-    return this.api.put<Document>(`document/${docId}/publish`, {}).pipe(
-      catchError(error => this.api.handleError(error))
-    );
+  publish(id: string): Observable<DemiDocument> {
+    return this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 4, confirm: true, reason: PUBLISH_REASON });
   }
 
-  unPublish(docId: string): Observable<Document> {
-    return this.api.put<Document>(`document/${docId}/unpublish`, {}).pipe(
-      catchError(error => this.api.handleError(error))
-    );
+  /** Back to level 2 (all staff), as an Eagle unpublish leaves it. */
+  unPublish(id: string): Observable<DemiDocument> {
+    return this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 2, reason: UNPUBLISH_REASON });
   }
 
-  feature(docId: string): Observable<Document> {
-    return this.api.put<Document>(`document/${docId}/feature`, {}).pipe(
-      catchError(error => this.api.handleError(error))
-    );
+  feature(id: string): Observable<DemiDocument> {
+    return this.demiApi.update<DemiDocument>('documents', id, { isFeatured: true });
   }
 
-  unFeature(docId: string): Observable<Document> {
-    return this.api.put<Document>(`document/${docId}/unfeature`, {}).pipe(
-      catchError(error => this.api.handleError(error))
-    );
-  }
-
-  public async openDocument(document: Document): Promise<void> {
-    window.open(documentFetchUrl(document), '_blank');
+  unFeature(id: string): Observable<DemiDocument> {
+    return this.demiApi.update<DemiDocument>('documents', id, { isFeatured: false });
   }
 }
