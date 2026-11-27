@@ -11,12 +11,15 @@ import { StorageService } from 'src/app/services/storage.service';
 import { ToastService } from 'src/app/services/toast.service';
 import { DemiDocument } from 'src/app/models/demi/document';
 
-// The row shape the document list and detail put in `selectedDocs`.
-const nativeRow: DemiDocument = {
-  id: '3f2a9c1e-uuid',
+const EAGLE_ID = '5886936ba4acd4014b81ef3d';
+
+// A row DEMI created and sync-out has copied to Eagle: a UUID `id` beside a 24-hex `eagleId`.
+const demiRow: DemiDocument = {
+  id: '3f2a9c1e-7b4d-4c1a-9e2f-0a1b2c3d4e5f',
   projectId: 'demi-project-1',
-  eagleId: '5886936ba4acd4014b81ef3d',
+  eagleId: EAGLE_ID,
   projectEagleId: 'eagle-project-1',
+  sourceSystem: 'demi',
   displayName: 'Report',
   documentFileName: 'report.pdf',
   type: 'Letter',
@@ -29,19 +32,15 @@ const nativeRow: DemiDocument = {
   isPublished: false
 };
 
-const legacyRow = {
-  _id: 'legacy-doc-1',
-  project: 'eagle-project-1',
-  displayName: 'Letter',
-  documentFileName: 'letter.pdf',
-  type: 'type-1',
-  milestone: 'milestone-1',
-  projectPhase: 'phase-1',
-  documentAuthorType: 'author-1',
-  datePosted: '2020-01-02T00:00:00.000Z',
-  legislation: 2018,
-  read: ['staff', 'public']
-};
+// A mirrored Eagle row: its DEMI `id` is the Eagle `_id`.
+const eagleRow: DemiDocument = { ...demiRow, id: EAGLE_ID, sourceSystem: 'eagle' };
+
+const LISTS = [
+  { id: 'type-2', name: 'Memo', type: 'doctype', legislation: 2018, listOrder: 1 },
+  { id: 'author-2', name: 'Proponent', type: 'author', legislation: 2018, listOrder: 1 },
+  { id: 'milestone-2', name: 'Application', type: 'label', legislation: 2018, listOrder: 1 },
+  { id: 'phase-2', name: 'Review', type: 'projectPhase', legislation: 2018, listOrder: 1 }
+];
 
 describe('DocumentEditComponent', () => {
   let http: HttpTestingController;
@@ -49,7 +48,7 @@ describe('DocumentEditComponent', () => {
 
   beforeEach(async () => {
     const configService = {
-      listsSignal: signal([]),
+      listsSignal: signal(LISTS),
       ensureListsLoaded: () => Promise.resolve(),
       getApiPath: () => '/api',
       getDemiApiPath: () => '/demi/api'
@@ -74,6 +73,7 @@ describe('DocumentEditComponent', () => {
     spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
   });
 
+  // Any request a test did not expect, such as one to `document/<eagleId>` for a DEMI row, fails here.
   afterEach(() => http.verify());
 
   function render(rows: any[]) {
@@ -88,47 +88,75 @@ describe('DocumentEditComponent', () => {
       .find(b => b.textContent.trim() === label);
   }
 
-  it('saves a native row to eagle-api by its Eagle id and Eagle project id', () => {
-    const fixture = render([nativeRow]);
+  it('sends every edited field of a DEMI row to DEMI under its DEMI name, by its DEMI id', () => {
+    const fixture = render([demiRow]);
+    fixture.componentInstance.myForm.patchValue({
+      displayName: 'Renamed', description: 'New text', datePosted: { year: 2021, month: 3, day: 4 },
+      doctypesel: 'type-2', authorsel: 'author-2', labelsel: 'milestone-2', projectphasesel: 'phase-2'
+    });
 
     button(fixture, 'Save').click();
 
-    const req = http.expectOne('/api/document/5886936ba4acd4014b81ef3d');
+    const req = http.expectOne(`/demi/api/documents/${demiRow.id}`);
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual({
+      legislation: 2018,
+      documentFileName: 'report.pdf',
+      displayName: 'Renamed',
+      description: 'New text',
+      datePosted: jasmine.stringMatching(/^2021-03-0[34]T/),
+      typeId: 'type-2', type: 'Memo',
+      documentAuthorTypeId: 'author-2', documentAuthorType: 'Proponent',
+      milestoneId: 'milestone-2', milestone: 'Application',
+      projectPhaseId: 'phase-2', projectPhase: 'Review'
+    });
+    req.flush({});
+  });
+
+  it('publishes a DEMI row to level 4 by its DEMI id', () => {
+    const fixture = render([demiRow]);
+
+    button(fixture, 'Save & Publish').click();
+
+    const req = http.expectOne(`/demi/api/documents/${demiRow.id}/level`);
+    expect(req.request.body.level).toBe(4);
+    req.flush({});
+    http.expectOne(`/demi/api/documents/${demiRow.id}`).flush({});
+  });
+
+  it('unpublishes a DEMI row to level 2 with a reason, by its DEMI id', () => {
+    const fixture = render([{ ...demiRow, isPublished: true }]);
+
+    button(fixture, 'Save & Unpublish').click();
+
+    const req = http.expectOne(`/demi/api/documents/${demiRow.id}/level`);
+    expect(req.request.body.level).toBe(2);
+    expect(req.request.body.reason.trim()).not.toBe('');
+    req.flush({});
+    http.expectOne(`/demi/api/documents/${demiRow.id}`).flush({});
+  });
+
+  it('writes an Eagle row as FormData to eagle-api with its Eagle project id', () => {
+    const fixture = render([eagleRow]);
+
+    button(fixture, 'Save').click();
+
+    const req = http.expectOne(`/api/document/${EAGLE_ID}`);
     expect(req.request.method).toBe('PUT');
     const body = req.request.body as FormData;
     expect(body.get('project')).toBe('eagle-project-1');
     expect(body.get('type')).toBe('type-1');
     expect(body.get('milestone')).toBe('milestone-1');
+    expect(body.get('legislation')).toBe('2018');
     req.flush({});
   });
 
-  it('saves a legacy row by its _id', () => {
-    const fixture = render([legacyRow]);
-
-    button(fixture, 'Save').click();
-
-    const req = http.expectOne('/api/document/legacy-doc-1');
-    expect(req.request.method).toBe('PUT');
-    expect((req.request.body as FormData).get('project')).toBe('eagle-project-1');
-    req.flush({});
-  });
-
-  it('unpublishes a published native row by its Eagle id', () => {
-    const fixture = render([{ ...nativeRow, isPublished: true }]);
+  it('unpublishes an Eagle row through eagle-api', () => {
+    const fixture = render([{ ...eagleRow, isPublished: true }]);
 
     button(fixture, 'Save & Unpublish').click();
 
-    const req = http.expectOne('/api/document/5886936ba4acd4014b81ef3d/unpublish');
-    expect(req.request.method).toBe('PUT');
-    req.flush({});
-    http.expectOne('/api/document/5886936ba4acd4014b81ef3d').flush({});
-  });
-
-  it('shows no save for a row with no Eagle id, and says why', () => {
-    const fixture = render([{ ...nativeRow, eagleId: null }]);
-
-    expect(button(fixture, 'Save')).toBeUndefined();
-    expect(button(fixture, 'Save & Publish')).toBeUndefined();
-    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('no Eagle record');
+    http.expectOne(`/api/document/${EAGLE_ID}/unpublish`).flush({});
+    http.expectOne(`/api/document/${EAGLE_ID}`).flush({});
   });
 });
