@@ -15,7 +15,7 @@ import { DemiDocument } from 'src/app/models/demi/document';
 const nativeRow: DemiDocument = {
   id: '3f2a9c1e-uuid',
   projectId: 'demi-project-1',
-  eagleId: 'eagle-doc-1',
+  eagleId: '5886936ba4acd4014b81ef3d',
   projectEagleId: 'eagle-project-1',
   displayName: 'Report',
   documentFileName: 'report.pdf',
@@ -93,7 +93,7 @@ describe('DocumentEditComponent', () => {
 
     button(fixture, 'Save').click();
 
-    const req = http.expectOne('/api/document/eagle-doc-1');
+    const req = http.expectOne('/api/document/5886936ba4acd4014b81ef3d');
     expect(req.request.method).toBe('PUT');
     const body = req.request.body as FormData;
     expect(body.get('project')).toBe('eagle-project-1');
@@ -118,10 +118,10 @@ describe('DocumentEditComponent', () => {
 
     button(fixture, 'Save & Unpublish').click();
 
-    const req = http.expectOne('/api/document/eagle-doc-1/unpublish');
+    const req = http.expectOne('/api/document/5886936ba4acd4014b81ef3d/unpublish');
     expect(req.request.method).toBe('PUT');
     req.flush({});
-    http.expectOne('/api/document/eagle-doc-1').flush({});
+    http.expectOne('/api/document/5886936ba4acd4014b81ef3d').flush({});
   });
 
   it('shows no save for a row with no Eagle id, and says why', () => {
