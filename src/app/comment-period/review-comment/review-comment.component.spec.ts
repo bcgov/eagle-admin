@@ -181,6 +181,14 @@ describe('ReviewCommentComponent', () => {
     expect(fixture.componentInstance.commentData.documentsList[0].eaoStatus).toBe('Published');
   });
 
+  it('lists no scan row for an attachment the scan cleared after the comment loaded', () => {
+    const listed = { id: 'demi-doc', eaoStatus: 'Pending' } as DemiDocument;
+    create(reviewComment({ documents: [listed.id, 'intake-1'], documentsList: [listed] }), scanState('intake-1', 'clean'));
+    answerNextPending(1);
+
+    expect(fixture.nativeElement.textContent).not.toContain('Blocked by the virus scan');
+  });
+
   it('shows and saves the next comment when Save/Next swaps the resolved comment', () => {
     create(reviewComment({ eaoStatus: 'Published', publishedNotes: 'Old' }));
     answerNextPending(3);
