@@ -31,13 +31,20 @@ describe('ProjectNotificationDocumentsComponent', () => {
     http = TestBed.inject(HttpTestingController);
     TestBed.inject(StorageService).state = {
       type: 'currentProject',
-      data: { type: 'currentProjectNotification', data: { _id: 'notification-1', name: 'Notice' } }
+      data: { type: 'currentProjectNotification', data: { _id: '6a7b8c9d0e1f2a3b4c5d6e7f', demiId: 'notification-1', name: 'Notice' } }
     };
   });
 
-  afterEach(() => http.verify());
+  // The intake banner asks for pending uploads on every load; these specs do not cover it.
+  const INTAKE = '/demi/api/intake/uploads';
 
-  it('lists the notification documents from DEMI, newest first', () => {
+  afterEach(() => {
+    http.match(r => r.url === INTAKE).forEach(r => r.flush([]));
+    http.verify();
+  });
+
+  // A DEMI-created notification keeps its DEMI id after sync-out mints an Eagle `_id`.
+  it('lists the notification documents from DEMI by the notification DEMI id, newest first', () => {
     const fixture = TestBed.createComponent(ProjectNotificationDocumentsComponent);
     fixture.detectChanges();
 
@@ -130,7 +137,7 @@ describe('ProjectNotificationDocumentsComponent', () => {
     const MINTED = '6a7b8c9d0e1f2a3b4c5d6e7f';
     const notice = (id: string, eagleId: string | null, isPublished: boolean) =>
       ({ id, eagleId, projectId: 'notification-1', documentSource: 'PROJECT-NOTIFICATION', displayName: id, isPublished });
-    const written = () => http.match(r => r.url !== '/demi/api/documents').map(r => `${r.request.method} ${r.request.url}`);
+    const written = () => http.match(r => r.url !== '/demi/api/documents' && r.url !== INTAKE).map(r => `${r.request.method} ${r.request.url}`);
 
     function pickAll(rows: object[]) {
       spyOn(TestBed.inject(NgbModal), 'open').and.returnValue({ componentInstance: {}, result: Promise.resolve(true) } as any);

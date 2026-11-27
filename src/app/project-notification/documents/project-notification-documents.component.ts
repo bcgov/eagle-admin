@@ -321,16 +321,16 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
   private refreshDocuments(): void {
     this.loading.set(true);
     const project = this.currentProject();
-    if (!project?._id) { return; }
+    if (!project?.demiId) { return; }
 
-    this.loadDocuments(project._id, () => {
+    this.loadDocuments(project.demiId, () => {
       this.selectedCount.set({ categorized: 0, total: 0 });
       this.canPublish.set(false);
       this.canUnpublish.set(false);
     });
   }
 
-  /** Notification documents store the notification id as their project. */
+  /** Notification documents store the notification's DEMI id as their project, intake uploads included. */
   private loadDocuments(notificationId: string, onLoaded?: () => void): void {
     this.documentService.listNative({
       page: this.tableParams.currentPage,
@@ -390,9 +390,9 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
     this.loading.set(true);
     this.tableParams.currentPage = page;
     const project = this.currentProject();
-    if (!project?._id) { return; }
+    if (!project?.demiId) { return; }
 
-    this.loadDocuments(project._id);
+    this.loadDocuments(project.demiId);
   }
 
   isEnabled(button) {
