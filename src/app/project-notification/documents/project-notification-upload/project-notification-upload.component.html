@@ -84,7 +84,7 @@
   </div>
 
   <div class="form-group mb-0">
-    <app-file-upload [maxFiles]="20 - docTotal" [maxSize]="3000" [showInfo]="false" [showList]="false"
+    <app-file-upload [maxFiles]="20 - docTotal" [maxSize]="0" [showInfo]="false" [showList]="false"
     [files]="projectFiles" (filesChange)="addDocuments($event); projectFiles = []"></app-file-upload>
     <br>
       @if (documents?.length > 0) {
