@@ -2,11 +2,10 @@ import { Component, OnInit, inject, signal, computed, ChangeDetectionStrategy, i
 import { DatePipe } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { ToastService } from 'src/app/services/toast.service';
-import { DocumentService } from 'src/app/services/document.service';
+import { DocumentService, documentFetchUrl } from 'src/app/services/document.service';
 import { StorageService } from 'src/app/services/storage.service';
 import { formatBytes } from 'src/app/shared/utils/utils';
 import { DemiDocument } from 'src/app/models/demi/document';
-import { eagleWriteId } from 'src/app/models/demi/demi-ids';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { LoggingService } from 'src/app/services/logging.service';
 
@@ -30,8 +29,6 @@ export class DocumentDetailComponent implements OnInit {
   resolvedDocument = input.required<DemiDocument>();
 
   public readonly published = signal(false);
-  /** Eagle id the publish and edit writes need; null for a DEMI-only row. */
-  public readonly writeId = computed(() => eagleWriteId(this.resolvedDocument()));
   public readonly fileSize = computed(() => {
     const size = this.resolvedDocument().fileSize;
     return formatBytes(size == null || size === '' ? null : Number(size));
@@ -54,8 +51,7 @@ export class DocumentDetailComponent implements OnInit {
    * The navigation carries no bearer, so DEMI serves it only when public.
    */
   openDocument() {
-    const id = encodeURIComponent(this.resolvedDocument().id);
-    window.open(`/demi-search/documents/${id}/download?inline=1`, '_blank', 'noopener');
+    window.open(`${documentFetchUrl(this.resolvedDocument())}?inline=1`, '_blank', 'noopener');
   }
 
   downloadDocument() {
@@ -63,10 +59,7 @@ export class DocumentDetailComponent implements OnInit {
   }
 
   togglePublish() {
-    const id = this.writeId();
-    if (!id) {
-      return;
-    }
+    const id = this.resolvedDocument().id;
     const publish = !this.published();
     const write = publish ? this.documentService.publish(id) : this.documentService.unPublish(id);
     write.subscribe({

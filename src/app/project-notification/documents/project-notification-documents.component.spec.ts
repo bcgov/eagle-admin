@@ -1,7 +1,8 @@
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, flushMicrotasks } from '@angular/core/testing';
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { ProjectNotificationDocumentsComponent } from './project-notification-documents.component';
 import { ConfigService } from 'src/app/services/config.service';
 import { KeycloakService } from 'src/app/services/keycloak.service';
@@ -121,5 +122,57 @@ describe('ProjectNotificationDocumentsComponent', () => {
     const req = http.expectOne(r => r.url === '/demi/api/documents');
     expect(req.request.params.get('project')).toBe('notification-9');
     req.flush([]);
+  });
+
+  // DocumentService routes a 24-hex id to eagle-api, any other to DEMI; a minted eagleId must not win.
+  describe('writes by DEMI id', () => {
+    const EAGLE = '5f1e2d3c4b5a69788796a5b4';
+    const MINTED = '6a7b8c9d0e1f2a3b4c5d6e7f';
+    const notice = (id: string, eagleId: string | null, isPublished: boolean) =>
+      ({ id, eagleId, projectId: 'notification-1', documentSource: 'PROJECT-NOTIFICATION', displayName: id, isPublished });
+    const written = () => http.match(r => r.url !== '/demi/api/documents').map(r => `${r.request.method} ${r.request.url}`);
+
+    function pickAll(rows: object[]) {
+      spyOn(TestBed.inject(NgbModal), 'open').and.returnValue({ componentInstance: {}, result: Promise.resolve(true) } as any);
+      const fixture = TestBed.createComponent(ProjectNotificationDocumentsComponent);
+      fixture.detectChanges();
+      http.expectOne(r => r.url === '/demi/api/documents').flush(rows);
+      fixture.componentInstance.selectAction('selectAll');
+      return fixture.componentInstance;
+    }
+
+    it('publishes a minted row and a DEMI-only row on DEMI, and an Eagle row on eagle-api', fakeAsync(() => {
+      pickAll([notice('uuid-1', MINTED, false), notice('uuid-2', null, false), notice(EAGLE, EAGLE, false)]).publishDocument();
+      flushMicrotasks();
+
+      expect(written()).toEqual(['PUT /demi/api/documents/uuid-1/level', 'PUT /demi/api/documents/uuid-2/level', `PUT /api/document/${EAGLE}/publish`]);
+    }));
+
+    it('unpublishes a minted row on DEMI and an Eagle row on eagle-api', fakeAsync(() => {
+      pickAll([notice('uuid-1', MINTED, true), notice(EAGLE, EAGLE, true)]).unpublishDocument();
+      flushMicrotasks();
+
+      expect(written()).toEqual(['PUT /demi/api/documents/uuid-1/level', `PUT /api/document/${EAGLE}/unpublish`]);
+    }));
+
+    it('deletes a minted row on DEMI and an Eagle row on eagle-api', fakeAsync(() => {
+      pickAll([notice('uuid-1', MINTED, false), notice(EAGLE, EAGLE, false)]).deleteDocument();
+      flushMicrotasks();
+
+      expect(written()).toEqual(['DELETE /demi/api/documents/uuid-1', `DELETE /api/document/${EAGLE}`]);
+    }));
+
+    it('copies the DEMI download link of the picked row', () => {
+      const component = pickAll([notice('uuid-1', MINTED, true)]);
+      let copied = '';
+      spyOn(document, 'execCommand').and.callFake(() => {
+        copied = (document.activeElement as HTMLTextAreaElement).value;
+        return true;
+      });
+
+      component.selectAction('copyLink');
+
+      expect(copied).toBe(`${window.location.origin}/demi-search/documents/uuid-1/download`);
+    });
   });
 });

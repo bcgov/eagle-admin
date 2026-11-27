@@ -7,7 +7,6 @@ import { TableComponent } from 'src/app/shared/components/table-template/table.c
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LoggingService } from 'src/app/services/logging.service';
-import { eagleWriteId } from 'src/app/models/demi/demi-ids';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -70,10 +69,8 @@ export class DocumentTableRowsComponent implements OnInit, TableComponent {
   }
 
   favoriteDocument(document) {
-    const id = eagleWriteId(document);
-    if (!id) {
-      this.toastService.error('This document exists only in DEMI and cannot be featured here.');
-    } else if (document.isFeatured) {
+    const id = document.id;
+    if (document.isFeatured) {
       this.documentService.unFeature(id).subscribe(
         () => {
           document.isFeatured = false;
