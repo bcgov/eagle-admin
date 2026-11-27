@@ -24,11 +24,6 @@ export class ApiService {
     return this.configService.getApiPath();
   }
 
-  /** Build a pipe-delimited field list for API query strings. */
-  buildValues(collection: any[]): string {
-    return collection.join('|');
-  }
-
   handleError(error: HttpErrorResponse | Error): Observable<never> {
     let message: string;
     if (error instanceof HttpErrorResponse) {
