@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed, discardPeriodicTasks, fakeAsync, flush, tick } from '@angular/core/testing';
 import { FormControl } from '@angular/forms';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { Subject } from 'rxjs';
+import { Subject, throwError } from 'rxjs';
 import { DemiUploadEvent, DemiUploadStatus } from 'src/app/models/demi/document';
 import { DocumentService } from 'src/app/services/document.service';
 import { LoggingService } from 'src/app/services/logging.service';
@@ -128,6 +128,13 @@ describe('UpdateImageFieldComponent', () => {
       fixture.detectChanges();
       expect(query('input[type=file]')).toBeNull();
       expect(text()).toContain('Select a project to add photos.');
+    });
+
+    it('says the project failed to load instead of asking for one', () => {
+      fixture.componentRef.setInput('projectId', null);
+      fixture.componentRef.setInput('choicesFailed', true);
+      fixture.detectChanges();
+      expect(text()).toContain('Could not load the project.');
     });
   });
 
@@ -279,6 +286,12 @@ describe('UpdateImageFieldComponent', () => {
       expect(removed).toEqual([0]);
       expect(text()).toContain('dam.jpg: Blocked by the virus scan: malware');
       expect(scanning).toEqual([false, true, false]);
+    });
+
+    it('keeps an image scanning when its scan state cannot be read', () => {
+      documentService.statusOf.and.returnValue(throwError(() => Object.assign(new Error('500 - Server error'), { status: 500 })));
+      uploadOne();
+      expect(query('#image0Status').textContent).toContain('Scanning');
     });
 
     it('checks a saved image DEMI does not return, and leaves Eagle ids alone', () => {

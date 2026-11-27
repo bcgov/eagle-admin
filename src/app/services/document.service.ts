@@ -172,9 +172,7 @@ export class DocumentService {
     return this.demiApi.update<DemiDocument>('documents', id, changes);
   }
 
-  /** A legacy row passes its `_id`. */
-  delete(document: string | Pick<Document, '_id'>): Observable<DemiDocument | Document> {
-    const id = typeof document === 'string' ? document : document._id;
+  delete(id: string): Observable<DemiDocument | Document> {
     return isEagleId(id)
       ? this.eagleWrite(this.api.delete<Document>(`document/${id}`))
       : this.demiApi.remove<DemiDocument>('documents', id);

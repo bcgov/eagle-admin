@@ -138,7 +138,10 @@
     </div>
   </div>
   } @else {
-  <p class="form-text">Select a project to add {{multiple() ? 'photos' : 'an image'}}.</p>
+  <p class="form-text" [class.text-danger]="!choicesLoading() && choicesFailed()">{{choicesLoading()
+    ? 'Loading the project.'
+    : choicesFailed() ? 'Could not load the project. Reload the page to try again.'
+    : 'Select a project to add ' + (multiple() ? 'photos' : 'an image') + '.'}}</p>
   }
   }
 

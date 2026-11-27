@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, e
 import { outputFromObservable, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { Subscription, catchError, distinctUntilChanged, interval, of, startWith, switchMap, takeWhile } from 'rxjs';
+import { EMPTY, Observable, Subscription, catchError, distinctUntilChanged, interval, of, startWith, switchMap, takeWhile } from 'rxjs';
 import { isEagleId } from 'src/app/models/demi/demi-ids';
 import { DemiUploadStatus } from 'src/app/models/demi/document';
 import { FileUploadComponent } from 'src/app/file-upload/file-upload.component';
@@ -214,7 +214,7 @@ export class UpdateImageFieldComponent {
     this.scanning.update(ids => new Set(ids).add(id));
     const sub = interval(SCAN_POLL_MS).pipe(
       startWith(0),
-      switchMap(() => this.documentService.statusOf(id).pipe(catchError(() => of(null)))),
+      switchMap(() => this.documentService.statusOf(id).pipe(catchError(error => this.unread(error)))),
       takeWhile(scan => scan?.scanStatus === 'pending', true)
     ).subscribe(scan => {
       if (scan?.scanStatus !== 'pending') {
@@ -224,6 +224,11 @@ export class UpdateImageFieldComponent {
     if (!sub.closed) {
       this.scans.set(id, sub);
     }
+  }
+
+  // 404: not an intake upload, so nothing to wait for. Any other failure (ApiService logged it) skips this check; the next one retries.
+  private unread(error: { status?: number }): Observable<null> {
+    return error?.status === 404 ? of(null) : EMPTY;
   }
 
   private settled(id: string, scan: DemiUploadStatus | null) {
