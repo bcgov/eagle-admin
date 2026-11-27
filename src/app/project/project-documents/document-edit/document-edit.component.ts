@@ -13,14 +13,17 @@ import { convertJSDateToNGBDate, convertFormGroupNGBDateToJSDate } from 'src/app
 import { LoggingService } from 'src/app/services/logging.service';
 import { List } from 'src/app/models/demi/list';
 import { isEagleId } from 'src/app/models/demi/demi-ids';
-import { DemiDocumentChanges } from 'src/app/models/demi/document';
+import { DemiDocument, DemiDocumentChanges } from 'src/app/models/demi/document';
 import { eagleWriteProjectId } from 'src/app/models/demi/document-write';
 import { legacyDocumentRow } from './legacy-document-row';
 
 /** Edited fields in Eagle names, which the form and eagle-api use. */
 type EditedFields = Record<string, any>;
 
-const TEXT_FIELDS = ['documentFileName', 'displayName', 'description', 'datePosted'];
+/** A DEMI edit, with the List labels DEMI stores beside the ids. */
+type DemiEdit = DemiDocumentChanges & Partial<Pick<DemiDocument, 'type' | 'milestone' | 'documentAuthorType' | 'projectPhase'>>;
+
+const TEXT_FIELDS = ['documentFileName', 'displayName', 'description', 'datePosted'] as const;
 /** Eagle List field and the DEMI id field beside its label. */
 const LIST_FIELDS = [
   ['type', 'typeId'], ['milestone', 'milestoneId'], ['documentAuthorType', 'documentAuthorTypeId'], ['projectPhase', 'projectPhaseId']
@@ -236,14 +239,14 @@ export class DocumentEditComponent implements OnInit {
    * The same edit under DEMI names. `project`, `documentSource` and `labels` stay out: eagle-api's PUT never stored
    * them, and DEMI refuses `project` and `labels`. DEMI keeps each List label beside its id and does not refresh it.
    */
-  private demiChanges(fields: EditedFields): DemiDocumentChanges {
-    const changes: Record<string, string | number> = { legislation: Number(this.legislationYear) };
+  private demiChanges(fields: EditedFields): DemiEdit {
+    const changes: DemiEdit = { legislation: Number(this.legislationYear) };
     TEXT_FIELDS.filter(key => fields[key]).forEach(key => { changes[key] = fields[key]; });
     LIST_FIELDS.filter(([label]) => fields[label]).forEach(([label, idKey]) => {
       changes[idKey] = fields[label];
       changes[label] = this.lists().find(item => item.id === fields[label])?.name ?? fields[label];
     });
-    return changes as DemiDocumentChanges;
+    return changes;
   }
 
   save() {
