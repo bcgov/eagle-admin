@@ -6,15 +6,14 @@ import { forkJoin, firstValueFrom } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
 import { ConfirmComponent } from 'src/app/confirm/confirm.component';
-import { DocumentService } from 'src/app/services/document.service';
+import { DocumentService, documentFetchUrl } from 'src/app/services/document.service';
 import { NotificationProjectService } from 'src/app/services/notification-project.service';
 import { StorageService } from 'src/app/services/storage.service';
 import { TableObject, TableColumn } from 'src/app/shared/components/table-template/table-object';
 import { TableParamsObject } from 'src/app/shared/components/table-template/table-params-object';
 import { Constants } from 'src/app/shared/utils/constants';
-import { encodeString } from 'src/app/shared/utils/utils';
 import { PnDocumentTableRowsComponent } from './project-notification-document-table-rows/project-notification-document-table-rows.component';
-import { isSelectableDocument, legacyDocumentRow, nativeDocumentSort, sourceFilters } from 'src/app/project/project-documents/document-edit/legacy-document-row';
+import { legacyDocumentRow, nativeDocumentSort, sourceFilters } from 'src/app/project/project-documents/document-edit/legacy-document-row';
 import { TableTemplateComponent } from 'src/app/shared/components/table-template/table-template.component';
 import { LoggingService } from 'src/app/services/logging.service';
 import { nextSortBy } from 'src/app/shared/utils/table-template-utils';
@@ -198,7 +197,7 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
           if (tableData) {
             tableData.data.forEach(item => {
               if (item.checkbox && !item.isPublished) {
-                observables.push(this.documentService.publish(item._id));
+                observables.push(this.documentService.publish(item.id));
               }
             });
           }
@@ -248,7 +247,7 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
           if (tableData) {
             tableData.data.forEach(item => {
               if (item.checkbox && item.isPublished) {
-                observables.push(this.documentService.unPublish(item._id));
+                observables.push(this.documentService.unPublish(item.id));
               }
             });
           }
@@ -298,7 +297,7 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
           if (tableData) {
             tableData.data.forEach(item => {
               if (item.checkbox === true) {
-                itemsToDelete.push(firstValueFrom(this.documentService.delete(item)));
+                itemsToDelete.push(firstValueFrom(this.documentService.delete(item.id)));
               }
             });
           }
@@ -322,16 +321,16 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
   private refreshDocuments(): void {
     this.loading.set(true);
     const project = this.currentProject();
-    if (!project?._id) { return; }
+    if (!project?.demiId) { return; }
 
-    this.loadDocuments(project._id, () => {
+    this.loadDocuments(project.demiId, () => {
       this.selectedCount.set({ categorized: 0, total: 0 });
       this.canPublish.set(false);
       this.canUnpublish.set(false);
     });
   }
 
-  /** Notification documents store the notification id as their project. */
+  /** Notification documents store the notification's DEMI id as their project, intake uploads included. */
   private loadDocuments(notificationId: string, onLoaded?: () => void): void {
     this.documentService.listNative({
       page: this.tableParams.currentPage,
@@ -354,7 +353,7 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
     if (this.docs && this.docs.length > 0) {
       const documentList = this.docs.map((document) => {
         return {
-          selectable: isSelectableDocument(document, 'PROJECT-NOTIFICATION'),
+          selectable: document.documentSource === 'PROJECT-NOTIFICATION',
           displayName: document.displayName,
           documentFileName: document.documentFileName,
           documentAuthor: document.documentAuthor,
@@ -391,9 +390,9 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
     this.loading.set(true);
     this.tableParams.currentPage = page;
     const project = this.currentProject();
-    if (!project?._id) { return; }
+    if (!project?.demiId) { return; }
 
-    this.loadDocuments(project._id);
+    this.loadDocuments(project.demiId);
   }
 
   isEnabled(button) {
@@ -456,13 +455,7 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
     selBox.style.left = '0';
     selBox.style.top = '0';
     selBox.style.opacity = '0';
-    const safeName = encodeString(
-      item.documentFileName,
-      true
-    );
-    selBox.value =
-      window.location.origin +
-      `/api/document/${item._id}/fetch/${safeName}`;
+    selBox.value = window.location.origin + documentFetchUrl(item);
     document.body.appendChild(selBox);
     selBox.focus();
     selBox.select();

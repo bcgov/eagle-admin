@@ -85,6 +85,9 @@ const lists = [
 
 // Legacy project from the route resolver: `_id` is the Eagle id, `demiId` the DEMI one.
 let storage: any;
+// A 24-hex id an Eagle-owned row carries as its DEMI id, and one sync-out minted for a DEMI-created row.
+const EAGLE = '5f1e2d3c4b5a69788796a5b4';
+const MINTED = '6a7b8c9d0e1f2a3b4c5d6e7f';
 
 function doc(id: string, isPublished: boolean, eagleId: string | null = id) {
   return { id, eagleId, projectId: '7', displayName: id, isPublished };
@@ -115,7 +118,7 @@ describe('ProjectDocumentsComponent paging and sort', () => {
         { provide: StorageService, useValue: storage },
         { provide: NgbModal, useValue: { open: () => ({ componentInstance: {}, result: Promise.resolve(true) }) } },
         { provide: DocumentService, useValue: documentService },
-        { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['success', 'error']) },
+        { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['success', 'error', 'info']) },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'debug']) }
       ]
     });
@@ -255,15 +258,54 @@ describe('ProjectDocumentsComponent paging and sort', () => {
     expect(documentService.listNative.calls.mostRecent().args[0].sort).toBe('-datePosted');
   }));
 
-  it('publishes by Eagle id and skips a row DEMI holds alone', fakeAsync(() => {
-    load([doc('uuid-1', false, 'e1'), doc('uuid-2', false, null)], 21);
+  // The service routes by id shape, so a row with a minted eagleId must still go by its DEMI id.
+  it('publishes each checked row by its DEMI id, a row DEMI holds alone included', fakeAsync(() => {
+    load([doc('uuid-1', false, MINTED), doc('uuid-2', false, null), doc(EAGLE, false)], 21);
     checkRow('uuid-1');
     checkRow('uuid-2');
+    checkRow(EAGLE);
 
     component.publishDocument();
     flushMicrotasks();
 
-    expect(documentService.publish).toHaveBeenCalledOnceWith('e1');
+    expect(documentService.publish.calls.allArgs()).toEqual([['uuid-1'], ['uuid-2'], [EAGLE]]);
+  }));
+
+  it('unpublishes each checked row by its DEMI id', fakeAsync(() => {
+    load([doc('uuid-1', true, MINTED), doc(EAGLE, true)], 21);
+    checkRow('uuid-1');
+    checkRow(EAGLE);
+
+    component.unpublishDocument();
+    flushMicrotasks();
+
+    expect(documentService.unPublish.calls.allArgs()).toEqual([['uuid-1'], [EAGLE]]);
+  }));
+
+  it('deletes each checked row by its DEMI id, a row DEMI holds alone included', fakeAsync(() => {
+    load([doc('uuid-1', false, MINTED), doc('uuid-2', false, null), doc(EAGLE, false)], 21);
+    checkRow('uuid-1');
+    checkRow('uuid-2');
+    checkRow(EAGLE);
+
+    component.deleteDocument();
+    flushMicrotasks();
+
+    expect(documentService.delete.calls.allArgs()).toEqual([['uuid-1'], ['uuid-2'], [EAGLE]]);
+  }));
+
+  it('copies the DEMI download link of the checked row', fakeAsync(() => {
+    load([doc('uuid-1', true, MINTED)], 21);
+    checkRow('uuid-1');
+    let copied = '';
+    spyOn(document, 'execCommand').and.callFake(() => {
+      copied = (document.activeElement as HTMLTextAreaElement).value;
+      return true;
+    });
+
+    component.selectAction('copyLink');
+
+    expect(copied).toBe(`${window.location.origin}/demi-search/documents/uuid-1/download`);
   }));
 
   it('hands the selected native rows to the edit screen', fakeAsync(() => {
@@ -296,12 +338,12 @@ describe('ProjectDocumentsComponent paging and sort', () => {
     expect(component.categorizedDocumentTableData.data[0].projectEagleId).toBe('p1');
   }));
 
-  it('keeps Publish disabled when the only checked row has no Eagle id', fakeAsync(() => {
+  it('enables Publish when the only checked row is one DEMI holds alone', fakeAsync(() => {
     load([doc('uuid-2', false, null)], 21);
     checkRow('uuid-2');
 
     component.updateSelectedRow(Constants.documentTypes.CATEGORIZED, { count: 1, activeLegislationYear: null });
 
-    expect(component.isEnabled('publish')).toBeFalse();
+    expect(component.isEnabled('publish')).toBeTrue();
   }));
 });

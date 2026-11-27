@@ -7,7 +7,8 @@ import { forkJoin } from 'rxjs';
 import { DateTime } from 'luxon';
 import { ToastService } from 'src/app/services/toast.service';
 import { ConfigService } from 'src/app/services/config.service';
-import { DocumentService } from 'src/app/services/document.service';
+import { DocumentService, UPLOAD_TOO_LARGE } from 'src/app/services/document.service';
+import { MAX_UPLOAD_BYTES } from 'src/app/models/demi/document';
 import { StorageService } from 'src/app/services/storage.service';
 import { convertFormGroupNGBDateToJSDate } from 'src/app/shared/utils/utils';
 import { Document } from 'src/app/models/document';
@@ -15,6 +16,15 @@ import { FileUploadComponent } from 'src/app/file-upload/file-upload.component';
 import { ReactiveFormsModule } from '@angular/forms';
 import { LoggingService } from 'src/app/services/logging.service';
 
+export const UPLOADED_PENDING_SCAN = 'Uploaded. Files appear in the list after the virus scan clears them, usually within 10 minutes.';
+/** False, with a toast, for a file the virus scan cannot check. Replaces the picker's size check, which drops the whole batch. */
+export function scannable(file: File, toast: ToastService): boolean {
+  if (file.size <= MAX_UPLOAD_BYTES) {
+    return true;
+  }
+  toast.error(`${file.name}: ${UPLOAD_TOO_LARGE}`);
+  return false;
+}
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -136,31 +146,27 @@ export class ProjectDocumentsUploadComponent implements OnInit {
   public uploadDocuments() {
     this.uploadInProgress = true;
 
-    // go through and upload one at a time.
-    const observables = [];
-
-    // NB: If multi upload, then switch to use documentFileName as displayName
-
-    this.documents.forEach(doc => {
-      const formData = new FormData();
-      formData.append('upfile', doc.upfile);
-      formData.append('project', this.currentProject._id);
-
-      formData.append('documentFileName', doc.documentFileName);
-
-      formData.append('documentSource', 'PROJECT');
-
-      formData.append('displayName', this.documents.length > 1 ? doc.documentFileName : this.myForm.value.displayName);
-      formData.append('milestone', this.myForm.value.labelsel);
-      formData.append('dateUploaded', DateTime.fromJSDate(convertFormGroupNGBDateToJSDate(this.myForm.get('dateUploaded').value)).toUTC().toISO());
-      formData.append('datePosted', DateTime.fromJSDate(convertFormGroupNGBDateToJSDate(this.myForm.get('datePosted').value)).toUTC().toISO());
-      formData.append('type', this.myForm.value.doctypesel);
-      formData.append('description', this.myForm.value.description);
-      formData.append('documentAuthorType', this.myForm.value.authorsel);
-      formData.append('projectPhase', this.myForm.value.projectphasesel);
-      formData.append('legislation', this.legislationYear);
-      observables.push(this.documentService.add(formData, this.publishDoc));
-    });
+    const form = this.myForm.value;
+    const isoDate = (name: string) =>
+      DateTime.fromJSDate(convertFormGroupNGBDateToJSDate(this.myForm.get(name).value)).toUTC().toISO();
+    const observables = this.documents.map(doc => this.documentService.upload(doc.upfile, {
+      projectId: this.currentProject.demiId,
+      publishOnRelease: this.publishDoc,
+      fields: {
+        documentFileName: doc.documentFileName,
+        documentSource: 'PROJECT',
+        // A multi-file upload names each document after its file.
+        displayName: this.documents.length > 1 ? doc.documentFileName : form.displayName,
+        milestoneId: form.labelsel ?? null,
+        dateUploaded: isoDate('dateUploaded'),
+        datePosted: isoDate('datePosted'),
+        typeId: form.doctypesel ?? null,
+        ...(form.description ? { description: form.description } : {}),
+        documentAuthorTypeId: form.authorsel ?? null,
+        projectPhaseId: form.projectphasesel ?? null,
+        legislation: Number(this.legislationYear)
+      }
+    }));
 
     this.storageService.state = { type: 'form', data: null };
     this.storageService.state = { type: 'documents', data: null };
@@ -184,7 +190,7 @@ export class ProjectDocumentsUploadComponent implements OnInit {
             this.uploadInProgress = false;
           },
         complete: () => {
-          this.toastService.success('Uploaded Successfully!');
+          this.toastService.success(UPLOADED_PENDING_SCAN);
           this.router.navigate(['p', this.currentProject._id, 'project-documents']);
           this.uploadInProgress = false;
         }
@@ -209,7 +215,7 @@ export class ProjectDocumentsUploadComponent implements OnInit {
   public addDocuments(files: any) {
     if (files) { // safety check
       for (let i = 0; i < files.length; i++) {
-        if (files[i]) {
+        if (files[i] && scannable(files[i], this.toastService)) {
           // ensure file is not already in the list
 
           if (this.documents.find(x => x.documentFileName === files[i].name)) {

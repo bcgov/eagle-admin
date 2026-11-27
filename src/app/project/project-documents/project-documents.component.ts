@@ -8,7 +8,7 @@ import { finalize, switchMap } from 'rxjs/operators';
 import { DateTime } from 'luxon';
 import { ConfirmComponent } from 'src/app/confirm/confirm.component';
 import { SearchTerms } from 'src/app/models/search';
-import { DocumentService } from 'src/app/services/document.service';
+import { DocumentService, documentFetchUrl } from 'src/app/services/document.service';
 import { ConfigService } from 'src/app/services/config.service';
 import { StorageService } from 'src/app/services/storage.service';
 import { TableDocumentParamsObject } from 'src/app/shared/components/table-template/table-document-params-object';
@@ -16,11 +16,9 @@ import { TableObject, TableColumn } from 'src/app/shared/components/table-templa
 import { TableParamsObject } from 'src/app/shared/components/table-template/table-params-object';
 import { Constants } from 'src/app/shared/utils/constants';
 import { TableDocumentTemplateUtils } from 'src/app/shared/utils/table-document-template-utils';
-import { encodeParams, encodeString, filterCompareWith } from 'src/app/shared/utils/utils';
+import { encodeParams, filterCompareWith } from 'src/app/shared/utils/utils';
 import { DocumentTableRowsComponent } from './project-document-table-rows/project-document-table-rows.component';
-import { Document } from 'src/app/models/document';
 import { DemiDocument, DemiDocumentFilters, DemiDocumentListParams } from 'src/app/models/demi/document';
-import { eagleWriteId } from 'src/app/models/demi/demi-ids';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { TableTemplateComponent } from 'src/app/shared/components/table-template/table-template.component';
@@ -369,8 +367,8 @@ export class ProjectDocumentsComponent implements OnInit {
 
         if (this.categorizedDocumentTableData) {
           this.categorizedDocumentTableData.data.map(item => {
-            if (item.checkbox && !item.isPublished && eagleWriteId(item)) {
-              observables.push(this.documentService.publish(eagleWriteId(item)));
+            if (item.checkbox && !item.isPublished) {
+              observables.push(this.documentService.publish(item.id));
             }
           });
         }
@@ -412,8 +410,8 @@ export class ProjectDocumentsComponent implements OnInit {
 
         if (this.categorizedDocumentTableData) {
           this.categorizedDocumentTableData.data.map(item => {
-            if (item.checkbox && item.isPublished && eagleWriteId(item)) {
-              observables.push(this.documentService.unPublish(eagleWriteId(item)));
+            if (item.checkbox && item.isPublished) {
+              observables.push(this.documentService.unPublish(item.id));
             }
           });
         }
@@ -455,8 +453,8 @@ export class ProjectDocumentsComponent implements OnInit {
 
         if (this.categorizedDocumentTableData) {
           this.categorizedDocumentTableData.data.map(item => {
-            if (item.checkbox === true && eagleWriteId(item)) {
-              itemsToDelete.push(firstValueFrom(this.documentService.delete({ _id: eagleWriteId(item) } as Document)));
+            if (item.checkbox === true) {
+              itemsToDelete.push(firstValueFrom(this.documentService.delete(item.id)));
             }
           });
         }
@@ -581,8 +579,7 @@ export class ProjectDocumentsComponent implements OnInit {
     this.canUnpublish = false;
 
     for (const document of this.categorizedDocumentTableData.data) {
-      // A row with no Eagle id cannot be written through eagle-api.
-      if (document.checkbox && eagleWriteId(document)) {
+      if (document.checkbox) {
         if (document.isPublished) {
           this.canUnpublish = true;
         } else {
@@ -767,13 +764,7 @@ export class ProjectDocumentsComponent implements OnInit {
     selBox.style.left = '0';
     selBox.style.top = '0';
     selBox.style.opacity = '0';
-    const safeName = encodeString(
-      item.documentFileName,
-      true
-    );
-    selBox.value =
-      window.location.origin +
-      `/api/document/${item.eagleId || item.id}/fetch/${safeName}`;
+    selBox.value = window.location.origin + documentFetchUrl(item);
     document.body.appendChild(selBox);
     selBox.focus();
     selBox.select();
