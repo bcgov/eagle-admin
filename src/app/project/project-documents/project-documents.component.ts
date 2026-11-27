@@ -29,6 +29,7 @@ import { LoadingStateService } from 'src/app/services/loading-state.service';
 import { NgSelectModule } from '@ng-select/ng-select';
 import { nextSortBy } from 'src/app/shared/utils/table-template-utils';
 import { nativeDocumentSort } from './document-edit/legacy-document-row';
+import { IntakeStatusComponent } from 'src/app/shared/components/intake-status/intake-status.component';
 
 
 class DocumentFilterObject {
@@ -52,7 +53,8 @@ class DocumentFilterObject {
     NgbTooltipModule,
     TableTemplateComponent,
     NgSelectModule,
-    NgbDatepickerModule
+    NgbDatepickerModule,
+    IntakeStatusComponent
   ],
   templateUrl: './project-documents.component.html',
   styleUrl: './project-documents.component.css',

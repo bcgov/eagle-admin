@@ -37,6 +37,7 @@
       </div>
     </div>
   </h1>
+  <app-intake-status [projectId]="currentProject()?.demiId" />
   <div class="content-container">
     <div class="table-min-height mt-3">
       @if (!loading() && documentTableData() && documentTableData()!.data.length) {

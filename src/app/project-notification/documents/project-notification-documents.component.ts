@@ -19,6 +19,7 @@ import { TableTemplateComponent } from 'src/app/shared/components/table-template
 import { LoggingService } from 'src/app/services/logging.service';
 import { nextSortBy } from 'src/app/shared/utils/table-template-utils';
 import { legacyNotification } from 'src/app/models/demi/notification';
+import { IntakeStatusComponent } from 'src/app/shared/components/intake-status/intake-status.component';
 
 @Component({
   selector: 'app-project-notification-documents',
@@ -26,7 +27,8 @@ import { legacyNotification } from 'src/app/models/demi/notification';
     RouterModule,
     TableTemplateComponent,
     NgbDropdownModule,
-    ReactiveFormsModule
+    ReactiveFormsModule,
+    IntakeStatusComponent
   ],
   templateUrl: './project-notification-documents.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
