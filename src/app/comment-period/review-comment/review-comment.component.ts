@@ -213,7 +213,10 @@ export class ReviewCommentComponent implements OnChanges {
     if (!ids.length) {
       return of([]);
     }
-    return forkJoin(ids.map(id => this.api.statusOf(id).pipe(catchError(() => of(null))))).pipe(
+    // 404: not an intake upload. Any other failure (ApiService logged it) counts as still scanning, so the actions stay off.
+    const unread = (id: string, error: { status?: number }): Observable<DemiUploadStatus | null> => of(error?.status === 404 ? null
+      : { documentId: id, scanStatus: 'pending', scanRejectReason: null, scannedAt: null, createdAt: '' });
+    return forkJoin(ids.map(id => this.api.statusOf(id).pipe(catchError(error => unread(id, error))))).pipe(
       map(statuses => statuses.filter((status): status is DemiUploadStatus => !!status && status.scanStatus !== 'clean'))
     );
   }

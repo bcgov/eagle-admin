@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { HttpEventType } from '@angular/common/http';
+import { outputFromObservable, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { Subscription } from 'rxjs';
+import { EMPTY, Observable, Subscription, catchError, distinctUntilChanged, interval, of, startWith, switchMap, takeWhile } from 'rxjs';
+import { isEagleId } from 'src/app/models/demi/demi-ids';
+import { DemiUploadStatus } from 'src/app/models/demi/document';
 import { FileUploadComponent } from 'src/app/file-upload/file-upload.component';
 import { DocumentService } from 'src/app/services/document.service';
 import { LoggingService } from 'src/app/services/logging.service';
@@ -25,7 +27,15 @@ export interface AddedImage {
   src?: string;
 }
 
-type ImageStatus = 'notPublic' | 'goesPublic' | null;
+type ImageStatus = 'scanning' | 'notPublic' | 'goesPublic' | null;
+
+/** How often an image in the virus scan is checked again. */
+export const SCAN_POLL_MS = 15000;
+
+interface Blocked {
+  name: string;
+  reason: string;
+}
 
 interface Upload {
   file: File;
@@ -60,6 +70,7 @@ export class UpdateImageFieldComponent {
   choices = input<any[]>([]);
   choicesLoading = input(false);
   choicesFailed = input(false);
+  /** DEMI id of the Update's project or project notification; uploads go under it. */
   projectId = input<string | null>(null);
 
   added = output<AddedImage[]>();
@@ -68,6 +79,12 @@ export class UpdateImageFieldComponent {
 
   readonly uploads = signal<Upload[]>([]);
   readonly status = signal('');
+  /** Image ids still in the virus scan. DEMI refuses to publish an Update that shows one. */
+  readonly scanning = signal<ReadonlySet<string>>(new Set());
+  /** Images the virus scan blocked; each was taken off the Update. */
+  readonly blocked = signal<Blocked[]>([]);
+  /** True while any image of this field is in the virus scan. */
+  readonly scanningChange = outputFromObservable(toObservable(computed(() => this.scanning().size > 0)).pipe(distinctUntilChanged()));
   readonly multiple = computed(() => this.max() > 1);
   readonly remaining = computed(() => this.max() - this.rows().length - this.uploads().filter(u => !u.error).length);
   readonly attachedIds = computed(() => new Set(this.rows().map(row => row.document.value)));
@@ -77,6 +94,11 @@ export class UpdateImageFieldComponent {
   readonly captionMax = IMAGE_CAPTION_MAX;
   readonly creditMax = IMAGE_CREDIT_MAX;
   public pending: File[] = [];
+  private readonly scans = new Map<string, Subscription>();
+  /** Ids checked once already; a settled or unreadable image is not checked again. */
+  private readonly watched = new Set<string>();
+  /** Ids this field uploaded; the form knows their documents, but DEMI does not serve them until the scan clears them. */
+  private readonly uploadedIds = new Set<string>();
 
   constructor() {
     // Uploads in flight belong to the project they started on.
@@ -84,7 +106,19 @@ export class UpdateImageFieldComponent {
       this.projectId();
       untracked(() => this.clearUploads());
     });
-    inject(DestroyRef).onDestroy(() => this.clearUploads());
+    // A row whose document DEMI does not return may still be in the scan, as may one this field just uploaded.
+    effect(() => {
+      const ids = new Set(this.rows().map(row => row.document.value as string | null).filter((id): id is string => !!id));
+      const unknown = (id: string) => !this.choicesLoading() && !this.docs().has(id) && !isEagleId(id);
+      untracked(() => {
+        [...this.scans.keys()].filter(id => !ids.has(id)).forEach(id => this.unwatch(id));
+        [...ids].filter(id => !this.watched.has(id) && (this.uploadedIds.has(id) || unknown(id))).forEach(id => this.watch(id));
+      });
+    });
+    inject(DestroyRef).onDestroy(() => {
+      this.clearUploads();
+      [...this.scans.keys()].forEach(id => this.unwatch(id));
+    });
   }
 
   id(index: number, part: string): string {
@@ -104,7 +138,11 @@ export class UpdateImageFieldComponent {
   }
 
   /** Publish status note for a row's document, if it needs one. */
-  statusOf(doc: any): ImageStatus {
+  statusOf(row: ImageRow): ImageStatus {
+    if (this.scanning().has(row.document.value)) {
+      return 'scanning';
+    }
+    const doc = this.docOf(row);
     if (blocksPublish(doc)) {
       return 'notPublic';
     }
@@ -159,30 +197,61 @@ export class UpdateImageFieldComponent {
     reader.readAsDataURL(item.file);
   }
 
-  private upload(item: Upload, project: string) {
+  private upload(item: Upload, projectId: string) {
     const now = new Date().toISOString();
-    const form = new FormData();
-    form.append('upfile', item.file);
-    form.append('project', project);
-    form.append('documentFileName', item.file.name);
-    form.append('documentSource', UPDATE_IMAGE_SOURCE);
-    form.append('displayName', item.file.name);
-    form.append('dateUploaded', now);
-    form.append('datePosted', now);
-    item.sub = this.documentService.addWithProgress(form).subscribe({
-      next: event => {
-        if (event.type === HttpEventType.UploadProgress) {
-          this.patch(item, { progress: event.total ? Math.round(100 * event.loaded / event.total) : 0 });
-        } else if (event.type === HttpEventType.Response) {
-          if (event.body) {
-            this.uploaded(item, event.body);
-          } else {
-            this.failed(item, 'The server returned no document.');
-          }
-        }
-      },
+    const fields = {
+      documentFileName: item.file.name, documentSource: UPDATE_IMAGE_SOURCE, displayName: item.file.name, dateUploaded: now, datePosted: now
+    } as const;
+    item.sub = this.documentService.upload(item.file, { projectId, fields }).subscribe({
+      next: event => event.kind === 'progress' ? this.patch(item, { progress: event.percent }) : this.uploaded(item, event.document),
       error: (e: Error) => this.failed(item, e.message)
     });
+  }
+
+  /** Checks the image until the scan settles it. A blocked image leaves the Update with its reason shown. */
+  private watch(id: string) {
+    this.watched.add(id);
+    this.scanning.update(ids => new Set(ids).add(id));
+    const sub = interval(SCAN_POLL_MS).pipe(
+      startWith(0),
+      switchMap(() => this.documentService.statusOf(id).pipe(catchError(error => this.unread(error)))),
+      takeWhile(scan => scan?.scanStatus === 'pending', true)
+    ).subscribe(scan => {
+      if (scan?.scanStatus !== 'pending') {
+        this.settled(id, scan);
+      }
+    });
+    if (!sub.closed) {
+      this.scans.set(id, sub);
+    }
+  }
+
+  // 404: not an intake upload, so nothing to wait for. Any other failure (ApiService logged it) skips this check; the next one retries.
+  private unread(error: { status?: number }): Observable<null> {
+    return error?.status === 404 ? of(null) : EMPTY;
+  }
+
+  private settled(id: string, scan: DemiUploadStatus | null) {
+    this.unwatch(id);
+    if (scan?.scanStatus !== 'rejected') {
+      return;
+    }
+    const index = this.rows().findIndex(row => row.document.value === id);
+    const name = this.name(this.docs().get(id));
+    this.blocked.update(list => [...list, { name, reason: scan.scanRejectReason || 'no reason given' }]);
+    this.status.set(`${name} was blocked by the virus scan and taken off this Update.`);
+    if (index >= 0) {
+      this.removed.emit(index);
+    }
+  }
+
+  private unwatch(id: string) {
+    this.scans.get(id)?.unsubscribe();
+    this.scans.delete(id);
+    this.uploadedIds.delete(id);
+    if (this.scanning().has(id)) {
+      this.scanning.update(ids => new Set([...ids].filter(other => other !== id)));
+    }
   }
 
   private uploaded(item: Upload, doc: any) {
@@ -191,6 +260,7 @@ export class UpdateImageFieldComponent {
     this.drop(item);
     this.uploads.update(list => list.filter(u => u !== item));
     this.status.set(`Uploaded ${item.file.name}. Add its alt text.`);
+    this.uploadedIds.add(doc.id);
     this.added.emit([{ doc: { documentSource: UPDATE_IMAGE_SOURCE, read: [], ...doc }, src: item.src ?? undefined }]);
     // Leave focus alone while staff work elsewhere on the page.
     const active = document.activeElement;

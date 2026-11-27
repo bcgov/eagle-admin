@@ -18,6 +18,8 @@ import { ToastService } from 'src/app/services/toast.service';
 import { By } from '@angular/platform-browser';
 import { NgSelectComponent } from '@ng-select/ng-select';
 import { legacyDocumentRow } from 'src/app/project/project-documents/document-edit/legacy-document-row';
+import { UpdateImageFieldComponent } from '../update-image-field/update-image-field.component';
+import { DemiUploadStatus } from 'src/app/models/demi/document';
 
 describe('AddEditActivityComponent', () => {
   let demiApi: jasmine.SpyObj<DemiApiService>;
@@ -62,7 +64,8 @@ describe('AddEditActivityComponent', () => {
     projectService.getNative.and.callFake((id: string) => of(demiProject(id)));
     commentPeriodService = jasmine.createSpyObj('CommentPeriodService', ['listByProject']);
     commentPeriodService.listByProject.and.returnValue(of({ rows: periods }));
-    documentService = jasmine.createSpyObj('DocumentService', ['addWithProgress', 'byIdsNative', 'downloadUrlNative']);
+    documentService = jasmine.createSpyObj('DocumentService', ['upload', 'statusOf', 'byIdsNative', 'downloadUrlNative']);
+    documentService.statusOf.and.returnValue(of(null));
     documentService.downloadUrlNative.and.returnValue(of('https://files.example/plan.jpg'));
     documentService.byIdsNative.and.callFake((ids: string[]) => byIdsReply ?? of(docsById.filter(doc => ids.includes(doc.id))));
 
@@ -617,6 +620,43 @@ describe('AddEditActivityComponent', () => {
         component.myForm.patchValue({ attachments: ['d2'] });
         expect(footerButton('Publish').disabled).toBeTrue();
         expect(query('#publishBlocked').textContent).toContain('Report.pdf is not public');
+      });
+
+      describe('an image in the virus scan', () => {
+        let scan: Subject<DemiUploadStatus>;
+        const photosField = () => fixture.debugElement.queryAll(By.directive(UpdateImageFieldComponent))
+          .map(field => field.componentInstance as UpdateImageFieldComponent).find(field => field.idPrefix() === 'image')!;
+
+        function uploadPhoto(): AddEditActivityComponent {
+          const component = renderNews();
+          scan = new Subject();
+          documentService.statusOf.and.returnValue(scan);
+          documentService.upload.and.returnValue(of({ kind: 'done', document: { id: 'u1', displayName: 'dam.jpg', documentSource: 'UPDATE' } }));
+          fixture.detectChanges();
+          photosField().onFiles([new File(['x'], 'dam.jpg', { type: 'image/jpeg' })]);
+          fixture.detectChanges();
+          component.images.at(0).patchValue({ alt: 'Dam' });
+          return component;
+        }
+
+        it('uploads under the project\'s DEMI id, turns Publish off and leaves Save draft on', () => {
+          uploadPhoto();
+          expect(documentService.upload.calls.mostRecent().args[1].projectId).toBe('track-p1');
+          expect(footerButton('Publish').disabled).toBeTrue();
+          expect(footerButton('Save draft').disabled).toBeFalse();
+        });
+
+        it('leaves an image the scan blocked out of the saved Update', () => {
+          const component = uploadPhoto();
+          expect(component.photoRows.map(row => row.document.value)).toEqual(['u1']);
+
+          scan.next({ documentId: 'u1', scanStatus: 'rejected', scanRejectReason: 'malware', scannedAt: null, createdAt: '2026-11-27T00:00:00.000Z' });
+          fixture.detectChanges();
+          component.save('draft');
+
+          expect(sentBody(recentActivityService.add).images ?? []).toEqual([]);
+          expect(footerButton('Publish').disabled).toBeFalse();
+        });
       });
 
       it('leaves Publish on for a public attachment', () => {

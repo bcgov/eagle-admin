@@ -337,7 +337,7 @@ describe('DocumentService uploads and writes on DEMI', () => {
     });
 
     it('deletes a legacy row through eagle-api', () => {
-      service.delete({ _id: eagleId }).subscribe();
+      service.delete(eagleId).subscribe();
       write('DELETE', `/api/document/${eagleId}`);
     });
 
