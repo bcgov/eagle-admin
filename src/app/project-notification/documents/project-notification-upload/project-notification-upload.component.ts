@@ -15,9 +15,7 @@ import { ReactiveFormsModule } from '@angular/forms';
 import { NgbDatepickerModule } from '@ng-bootstrap/ng-bootstrap';
 import { FileUploadComponent } from 'src/app/file-upload/file-upload.component';
 import { LoggingService } from 'src/app/services/logging.service';
-import { isEagleId } from 'src/app/models/demi/demi-ids';
-
-const NO_EAGLE_ID = 'Documents can be added once this notification has an Eagle id.';
+import { UPLOADED_PENDING_SCAN, scannable } from 'src/app/project/project-documents/project-documents-upload/project-documents-upload.component';
 
 
 @Component({
@@ -69,20 +67,12 @@ export class ProjectNotificationUploadComponent implements OnInit {
   public documentMilestone = ['Project Notification'];
   public documentAuthor = ['Proponent', 'EAO'];
   public documentPhase = ['Project Designation'];
-  /** eagle-api casts a document's `project` to an ObjectId, so a notification DEMI created cannot hold one yet. */
-  public canUpload = true;
 
   ngOnInit() {
     this.currentProject = this.storageService.currentProjectData;
     this.docTotal = this.storageService.state.currentProject.docTotal;
     this.buildForm();
     this.configService.ensureListsLoaded();
-    if (!isEagleId(this.currentProject._id)) {
-      this.canUpload = false;
-      // A disabled form is not valid, which disables the Upload button.
-      this.myForm.disable();
-      this.toastService.warning(NO_EAGLE_ID);
-    }
   }
 
   buildForm() {
@@ -110,8 +100,8 @@ export class ProjectNotificationUploadComponent implements OnInit {
   }
 
 
-  public findID(name, objArr) {
-    let id = 'null';
+  public findID(name, objArr): string | null {
+    let id = null;
     for (let i = 0; i < objArr.length; i++) {
       if (objArr[i].name === name) {
         id = objArr[i].id;
@@ -122,12 +112,7 @@ export class ProjectNotificationUploadComponent implements OnInit {
   }
 
   public uploadDocuments() {
-    if (!this.canUpload) {
-      this.toastService.warning(NO_EAGLE_ID);
-      return;
-    }
     this.loading = true;
-    const observables = [];
 
     let docAuthor = this.myForm.controls.author.value;
     if (docAuthor === 'Proponent') {
@@ -137,28 +122,29 @@ export class ProjectNotificationUploadComponent implements OnInit {
 
     const milestoneID = this.findID(this.documentMilestone[0], this.documentMilestoneID());
     const phaseID = this.findID(this.documentPhase[0], this.documentPhaseID());
+    const datePosted = DateTime.fromJSDate(convertFormGroupNGBDateToJSDate(this.myForm.get('date').value)).toUTC().toISO();
+    const description = this.myForm.get('description').value;
 
-
-    this.documents.forEach(doc => {
-      const formData = new FormData();
-
-      formData.append('upfile', doc.upfile);
-      formData.append('project', this.currentProject._id);
-      formData.append('documentFileName', doc.documentFileName);
-      formData.append('documentSource', 'PROJECT-NOTIFICATION');
-      formData.append('displayName', doc.documentFileName);
-      formData.append('dateUploaded', new Date().toISOString());
-      formData.append('datePosted', DateTime.fromJSDate(convertFormGroupNGBDateToJSDate(this.myForm.get('date').value)).toUTC().toISO());
-      formData.append('milestone', milestoneID);
-      formData.append('type', this.myForm.get('type').value);
-      formData.append('description', this.myForm.get('description').value);
-      formData.append('documentAuthorType', null);
-      formData.append('documentAuthor', authorID);
-      formData.append('projectPhase', phaseID);
-      formData.append('legislation', '2018');
-
-      observables.push(this.documentService.add(formData, this.publishDoc));
-    }, this);
+    // A notification's documents hold the notification id as their project id.
+    const observables = this.documents.map(doc => this.documentService.upload(doc.upfile, {
+      projectId: this.currentProject._id,
+      publishOnRelease: this.publishDoc,
+      fields: {
+        documentFileName: doc.documentFileName,
+        documentSource: 'PROJECT-NOTIFICATION',
+        displayName: doc.documentFileName,
+        dateUploaded: new Date().toISOString(),
+        datePosted,
+        milestoneId: milestoneID,
+        typeId: this.myForm.get('type').value ?? null,
+        ...(description ? { description } : {}),
+        documentAuthorTypeId: null,
+        // Eagle stored the author List id here for notification documents.
+        ...(authorID ? { documentAuthor: authorID } : {}),
+        projectPhaseId: phaseID,
+        legislation: 2018
+      }
+    }));
 
     this.storageService.state = { type: 'form', data: null };
     this.storageService.state = { type: 'documents', data: null };
@@ -173,7 +159,7 @@ export class ProjectNotificationUploadComponent implements OnInit {
           this.loading = false;
         },
         complete: () => {
-          this.toastService.success('Uploaded successfully!');
+          this.toastService.success(UPLOADED_PENDING_SCAN);
           this.router.navigate(['pn', this.currentProject._id, 'project-notification-documents']);
           this.loading = false;
         }
@@ -188,7 +174,7 @@ export class ProjectNotificationUploadComponent implements OnInit {
 
     if (files) { // safety check
       for (let i = 0; i < files.length; i++) {
-        if (files[i]) {
+        if (files[i] && scannable(files[i], this.toastService)) {
           // ensure file is not already in the list
 
           if (this.documents.find(x => x.documentFileName === files[i].name)) {
