@@ -36,6 +36,7 @@ describe('DocumentDetailComponent', () => {
   function render(doc: DemiDocument) {
     documentService = jasmine.createSpyObj('DocumentService', ['publish', 'unPublish', 'downloadNative']);
     documentService.publish.and.returnValue(of({} as any));
+    documentService.unPublish.and.returnValue(of({} as any));
     storage = { currentProjectData: { _id: 'p1', demiId: '7', name: 'Ashcroft' }, state: {} };
     TestBed.configureTestingModule({
       imports: [DocumentDetailComponent],
@@ -98,20 +99,23 @@ describe('DocumentDetailComponent', () => {
     expect(open).toHaveBeenCalledWith('/demi-search/documents/uuid-1/download?inline=1', '_blank', 'noopener');
   });
 
-  it('publishes by the Eagle id', async () => {
-    render(nativeDoc);
+  // The service routes by id shape, so a minted eagleId must not replace the DEMI id.
+  it('publishes by the DEMI id when sync-out has minted an Eagle id', async () => {
+    render({ ...nativeDoc, eagleId: '6a7b8c9d0e1f2a3b4c5d6e7f' });
     const menu = await openActions();
 
     menuItem(menu, 'Publish').click();
 
-    expect(documentService.publish).toHaveBeenCalledOnceWith('e1');
+    expect(documentService.publish).toHaveBeenCalledOnceWith('uuid-1');
   });
 
-  it('offers no publish toggle for a row DEMI holds alone', async () => {
-    render({ ...nativeDoc, eagleId: null });
+  it('unpublishes a row DEMI holds alone by its DEMI id', async () => {
+    render({ ...nativeDoc, eagleId: null, isPublished: true });
     const menu = await openActions();
 
-    expect(menuItem(menu, 'Publish')).toBeUndefined();
+    menuItem(menu, 'Unpublish')?.click();
+
+    expect(documentService.unPublish).toHaveBeenCalledOnceWith('uuid-1');
   });
 
   // The edit screen maps native rows itself (legacyDocumentRow), so the row goes over unchanged.

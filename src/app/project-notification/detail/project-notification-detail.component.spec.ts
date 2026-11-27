@@ -68,12 +68,12 @@ describe('ProjectNotificationDetailComponent', () => {
     expect(component.loading).toBeFalse();
   });
 
-  it('publishes only documents with an Eagle record, and the notification by its DEMI id', () => {
+  it('publishes every document and the notification by their DEMI ids', () => {
     create();
 
     component.publish();
 
-    expect(documents.publish).toHaveBeenCalledOnceWith('eagle-doc-1');
+    expect(documents.publish.calls.allArgs()).toEqual([['demi-doc-1'], ['demi-doc-2']]);
     expect(notifications.publish).toHaveBeenCalledOnceWith('pn-demi-1');
     expect(component.isPublished).toBeTrue();
     expect(storage.state.currentProject.data.read).toContain('public');
@@ -102,13 +102,13 @@ describe('ProjectNotificationDetailComponent', () => {
     expect(component.loading).toBeFalse();
   });
 
-  it('unpublishes only documents with an Eagle record, and the notification by its DEMI id', () => {
+  it('unpublishes every document and the notification by their DEMI ids', () => {
     create({ ...NOTIFICATION, read: ['staff', 'public'] });
     expect(component.isPublished).toBeTrue();
 
     component.unPublish();
 
-    expect(documents.unPublish).toHaveBeenCalledOnceWith('eagle-doc-1');
+    expect(documents.unPublish.calls.allArgs()).toEqual([['demi-doc-1'], ['demi-doc-2']]);
     expect(notifications.unpublish).toHaveBeenCalledOnceWith('pn-demi-1');
     expect(component.isPublished).toBeFalse();
   });

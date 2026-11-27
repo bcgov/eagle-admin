@@ -74,14 +74,13 @@ export class ProjectNotificationDetailComponent implements OnInit {
   }
 
   publish() {
-    // Documents stay on eagle-api; one with no Eagle record cannot be written.
     this.setPublished('publish', this.notificationProjectService.publish(this.projectNotification.demiId),
-      () => this.documents.filter(item => item._id).map(item => this.documentService.publish(item._id)));
+      () => this.documents.map(item => this.documentService.publish(item.id)));
   }
 
   unPublish() {
     this.setPublished('unpublish', this.notificationProjectService.unpublish(this.projectNotification.demiId),
-      () => this.documents.filter(item => item._id).map(item => this.documentService.unPublish(item._id)));
+      () => this.documents.map(item => this.documentService.unPublish(item.id)));
   }
 
   /**
