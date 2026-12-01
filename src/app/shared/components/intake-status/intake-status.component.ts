@@ -4,7 +4,10 @@ import { of, switchMap } from 'rxjs';
 import { DemiPendingUpload } from 'src/app/models/demi/document';
 import { DocumentService } from 'src/app/services/document.service';
 
-/** Lists a project's uploads still in the virus scan, and those it blocked in the last 30 days. */
+// DEMI's reason for an upload link that was never used or was abandoned: no file reached the scan.
+const NO_UPLOAD = 'no-upload';
+
+/** Lists a project's uploads still in the virus scan, and those that did not finish or were blocked in the last 30 days. */
 @Component({
   selector: 'app-intake-status',
   templateUrl: './intake-status.component.html',
@@ -22,5 +25,7 @@ export class IntakeStatusComponent {
   );
 
   readonly scanning = computed(() => this.uploads().filter(row => row.scanStatus === 'pending'));
-  readonly blocked = computed(() => this.uploads().filter(row => row.scanStatus === 'rejected'));
+  private rejected = computed(() => this.uploads().filter(row => row.scanStatus === 'rejected'));
+  readonly notFinished = computed(() => this.rejected().filter(row => row.scanRejectReason === NO_UPLOAD));
+  readonly blocked = computed(() => this.rejected().filter(row => row.scanRejectReason !== NO_UPLOAD));
 }

@@ -9,6 +9,16 @@
       </ul>
     </div>
   }
+  @if (notFinished().length) {
+    <div class="alert alert-warning">
+      <p class="mb-1">These uploads did not finish, so the files were not added. Upload the file again if it is not in the list.</p>
+      <ul class="mb-0">
+        @for (row of notFinished(); track row.id) {
+          <li><strong>{{row.displayName}}</strong>: Upload did not finish.</li>
+        }
+      </ul>
+    </div>
+  }
   @if (blocked().length) {
     <div class="alert alert-danger">
       <p class="mb-1">The virus scan blocked these files in the last 30 days. They were not added. Upload a clean copy instead.</p>

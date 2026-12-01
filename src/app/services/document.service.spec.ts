@@ -179,6 +179,7 @@ describe('DocumentService uploads and writes on DEMI', () => {
   };
   const file = new File(['%PDF-1.4'], 'plan.pdf', { type: 'application/pdf' });
   const sasUrl = 'https://intake.blob.example/incoming/u1?sig=x';
+  const issued = { documentId: 'u1', uploadUrl: sasUrl, expiresAt: '2026-11-27T01:00:00Z' };
 
   beforeEach(() => {
     toast = jasmine.createSpyObj('ToastService', ['error']);
@@ -203,6 +204,7 @@ describe('DocumentService uploads and writes on DEMI', () => {
   });
 
   const ticket = () => http.expectOne('/demi/api/intake/uploads');
+  const abandoned = () => http.match(r => r.method === 'POST' && r.url === '/demi/api/intake/uploads/u1/abandon');
 
   it('opens the intake upload readable by all staff', () => {
     service.upload(file, request).subscribe();
@@ -218,7 +220,7 @@ describe('DocumentService uploads and writes on DEMI', () => {
 
   it('PUTs the bytes to the SAS URL without the bearer', () => {
     service.upload(file, request).subscribe();
-    ticket().flush({ documentId: 'u1', uploadUrl: sasUrl, expiresAt: '2026-11-27T01:00:00Z' }, { status: 201, statusText: 'Created' });
+    ticket().flush(issued, { status: 201, statusText: 'Created' });
 
     const put = http.expectOne(sasUrl);
     expect(put.request.method).toBe('PUT');
@@ -226,11 +228,35 @@ describe('DocumentService uploads and writes on DEMI', () => {
     expect(put.request.headers.get('x-ms-blob-type')).toBe('BlockBlob');
     expect(put.request.body).toBe(file);
     put.flush(null, { status: 201, statusText: 'Created' });
+    expect(abandoned()).toEqual([]);
+  });
+
+  it('reports a failed PUT to DEMI as abandoned and still fails the upload', async () => {
+    const result = firstValueFrom(service.upload(file, request));
+    ticket().flush(issued);
+    http.expectOne(sasUrl).error(new ProgressEvent('error'));
+
+    await expectAsync(result).toBeRejectedWithError('Upload of plan.pdf failed: network error');
+    const reports = abandoned();
+    expect(reports.length).toBe(1);
+    reports[0].flush({ error: 'Blob exists' }, { status: 409, statusText: 'Conflict' });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('reports an upload cancelled during the PUT to DEMI as abandoned', () => {
+    const upload = service.upload(file, request).subscribe();
+    ticket().flush(issued);
+    const put = http.expectOne(sasUrl);
+
+    upload.unsubscribe();
+
+    expect(put.cancelled).toBeTrue();
+    expect(abandoned().length).toBe(1);
   });
 
   it('emits progress, then the pending row with its fields', async () => {
     const events = lastValueFrom(service.upload(file, request).pipe(toArray()));
-    ticket().flush({ documentId: 'u1', uploadUrl: sasUrl, expiresAt: '2026-11-27T01:00:00Z' });
+    ticket().flush(issued);
 
     const put = http.expectOne(sasUrl);
     put.event({ type: HttpEventType.UploadProgress, loaded: 50, total: 200 });
@@ -248,6 +274,7 @@ describe('DocumentService uploads and writes on DEMI', () => {
 
     await expectAsync(result).toBeRejectedWithError(/not https/);
     http.expectNone('http://intake.blob.example/incoming/u1');
+    expect(abandoned().length).toBe(1);
   });
 
   it('refuses a file over 2 GiB before any request', async () => {

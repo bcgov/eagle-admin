@@ -42,6 +42,19 @@ describe('IntakeStatusComponent', () => {
     expect(el.querySelector('li')?.textContent).toContain('Bad.pdf: Blocked by the virus scan: timeout');
   });
 
+  it('lists an upload that never arrived as unfinished, apart from the files the scan blocked', () => {
+    const el = render([
+      upload({ id: 'u1', displayName: 'Lost.pdf', scanStatus: 'rejected', scanRejectReason: 'no-upload' }),
+      upload({ id: 'u2', displayName: 'Bad.pdf', scanStatus: 'rejected', scanRejectReason: 'timeout' })
+    ]);
+    const unfinished = el.querySelector('.alert-warning')?.textContent ?? '';
+    const blocked = el.querySelector('.alert-danger')?.textContent ?? '';
+    expect(unfinished).toContain('These uploads did not finish');
+    expect(unfinished).toContain('Lost.pdf: Upload did not finish.');
+    expect(blocked).toContain('Bad.pdf: Blocked by the virus scan: timeout');
+    expect(el.textContent).not.toContain('Lost.pdf: Blocked by the virus scan');
+  });
+
   it('shows nothing when no upload waits or was blocked', () => {
     const el = render([]);
     expect(el.querySelector('.alert')).toBeNull();

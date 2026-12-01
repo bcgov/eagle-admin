@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpEvent, HttpEventType } from '@angular/common/http';
 import { Observable, firstValueFrom, of, throwError } from 'rxjs';
-import { map, catchError, filter, switchMap } from 'rxjs/operators';
+import { map, catchError, filter, finalize, switchMap, tap } from 'rxjs/operators';
 
 import { ApiService } from './api';
 import { Document } from '../models/document';
@@ -94,7 +94,7 @@ export class DocumentService {
 
   /**
    * Opens a DEMI intake upload readable by all staff, then PUTs the bytes straight to its SAS URL.
-   * The row stays hidden until the virus scan clears it.
+   * The row stays hidden until the virus scan clears it. A PUT that ends unanswered is reported to DEMI as abandoned.
    */
   upload(file: File, request: DemiUploadRequest): Observable<DemiUploadEvent> {
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -104,9 +104,14 @@ export class DocumentService {
     return this.demiApi.create<DemiUploadTicket>('intake/uploads', body).pipe(
       switchMap(ticket => {
         if (!HTTPS_URL.test(ticket?.uploadUrl ?? '')) {
+          this.abandon(ticket?.documentId);
           return this.api.handleError(new Error(`Upload URL for ${file.name} is missing or not https`));
         }
+        let answered = false;
         return this.putBlob(ticket.uploadUrl, file).pipe(
+          tap(event => { answered ||= event.type === HttpEventType.Response; }),
+          // Error, or the caller unsubscribed (forkJoin sibling failed, page left).
+          finalize(() => { if (!answered) { this.abandon(ticket.documentId); } }),
           map((event): DemiUploadEvent => event.type === HttpEventType.UploadProgress
             ? { kind: 'progress', percent: event.total ? Math.round(100 * event.loaded / event.total) : 0 }
             : { kind: 'done', document: { id: ticket.documentId, ...request.fields } })
@@ -133,6 +138,17 @@ export class DocumentService {
         return this.readFailed('Failed to load uploads waiting for the virus scan.', [] as DemiPendingUpload[]);
       })
     );
+  }
+
+  /** Tells DEMI the file never arrived, so the row settles now instead of at the sweep. */
+  private abandon(documentId: string | undefined): void {
+    if (!documentId) {
+      return;
+    }
+    // Own subscription: the caller's unsubscribe must not cancel it. On failure the sweep still settles the row.
+    this.http.post(`${this.config.getDemiApiPath()}/intake/uploads/${encodeURIComponent(documentId)}/abandon`, null).subscribe({
+      error: err => this.logger.warn(`Unfinished upload ${documentId} was not reported to DEMI`, 'DocumentService', err)
+    });
   }
 
   // DemiApiService errors are already logged by ApiService.handleError.
