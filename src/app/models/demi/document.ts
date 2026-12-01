@@ -119,7 +119,16 @@ export interface DemiPendingUpload {
   publishOnRelease?: boolean;
   createdAt: string;
   scannedAt: string | null;
+  documentSource?: string | null;
+  datePosted?: string | null;
+  type?: string | null;
+  milestone?: string | null;
+  legislation?: number | null;
+  documentAuthor?: string | null;
 }
+
+/** DEMI's reject reason when no file reached the scan: the upload link was never used, or was abandoned. */
+export const NO_UPLOAD_REASON = 'no-upload';
 
 /** Fields staff may change through `PUT /documents/:id`, with the List labels DEMI stores beside the ids. */
 export type DemiDocumentChanges = Partial<DemiIntakeFields> & Partial<Pick<DemiDocument,

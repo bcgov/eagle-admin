@@ -1,14 +1,16 @@
-import { TestBed } from '@angular/core/testing';
-import { HTTP_INTERCEPTORS, HttpEventType, provideHttpClient, withInterceptors, withInterceptorsFromDi } from '@angular/common/http';
+import { TestBed, fakeAsync, tick } from '@angular/core/testing';
+import {
+  HTTP_INTERCEPTORS, HttpEventType, HttpRequest, provideHttpClient, withInterceptors, withInterceptorsFromDi
+} from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { firstValueFrom, lastValueFrom, toArray } from 'rxjs';
 
-import { DocumentService, UPLOAD_TOO_LARGE } from './document.service';
+import { DocumentService, UPLOAD_POLL_MS, UPLOAD_TOO_LARGE } from './document.service';
 import { ConfigService } from './config.service';
 import { KeycloakService } from './keycloak.service';
 import { LoggingService } from './logging.service';
 import { ToastService } from './toast.service';
-import { DemiDocument, DemiUploadEvent, DemiUploadRequest, MAX_UPLOAD_BYTES } from '../models/demi/document';
+import { DemiDocument, DemiPendingUpload, DemiUploadEvent, DemiUploadRequest, MAX_UPLOAD_BYTES } from '../models/demi/document';
 import { TokenInterceptor } from '../shared/utils/token-interceptor';
 import { HttpCacheService, httpCacheInterceptor } from '../interceptors/http-cache.interceptor';
 
@@ -290,6 +292,57 @@ describe('DocumentService uploads and writes on DEMI', () => {
 
     service.pendingFor('7').subscribe();
     http.expectOne('/demi/api/intake/uploads?projectId=7').flush([]);
+  });
+
+  it('reads a fresh documents list past the HTTP cache', () => {
+    const documents = (r: HttpRequest<unknown>) => r.url === '/demi/api/documents';
+    service.listNative({ filters: { project: '7' } }).subscribe();
+    http.expectOne(documents).flush([]);
+
+    service.listNative({ filters: { project: '7' } }, { fresh: true }).subscribe();
+    http.expectOne(documents).flush([]);
+  });
+
+  describe('watchUploads', () => {
+    const uploadsUrl = '/demi/api/intake/uploads?projectId=7';
+    const pending = { id: 'u1', scanStatus: 'pending' };
+    const rejected = { id: 'u2', scanStatus: 'rejected', scanRejectReason: 'no-upload' };
+
+    it('reads the list again 30 seconds after an answer with a pending row', fakeAsync(() => {
+      const answers: DemiPendingUpload[][] = [];
+      service.watchUploads('7').subscribe(rows => answers.push(rows));
+      http.expectOne(uploadsUrl).flush([pending]);
+
+      tick(UPLOAD_POLL_MS - 1);
+      http.expectNone(uploadsUrl);
+      tick(1);
+      http.expectOne(uploadsUrl).flush([rejected]);
+
+      expect(answers.map(rows => rows.map(row => row.id))).toEqual([['u1'], ['u2']]);
+    }));
+
+    it('stops once no row is pending', fakeAsync(() => {
+      let done = false;
+      service.watchUploads('7').subscribe({ complete: () => done = true });
+      http.expectOne(uploadsUrl).flush([rejected]);
+
+      tick(3 * UPLOAD_POLL_MS);
+      http.expectNone(uploadsUrl);
+      expect(done).toBeTrue();
+    }));
+
+    it('stops after a failed read with one toast and no empty answer', fakeAsync(() => {
+      const answers: DemiPendingUpload[][] = [];
+      service.watchUploads('7').subscribe(rows => answers.push(rows));
+      http.expectOne(uploadsUrl).flush([pending]);
+      tick(UPLOAD_POLL_MS);
+      http.expectOne(uploadsUrl).flush({ error: 'boom' }, { status: 500, statusText: 'Server Error' });
+
+      tick(3 * UPLOAD_POLL_MS);
+      http.expectNone(uploadsUrl);
+      expect(toast.error).toHaveBeenCalledOnceWith('Failed to load uploads waiting for the virus scan.');
+      expect(answers.length).toBe(1);
+    }));
   });
 
   it('reads one upload status past the HTTP cache', () => {

@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpEvent, HttpEventType } from '@angular/common/http';
-import { Observable, firstValueFrom, of, throwError } from 'rxjs';
-import { map, catchError, filter, finalize, switchMap, tap } from 'rxjs/operators';
+import { EMPTY, Observable, firstValueFrom, of, throwError, timer } from 'rxjs';
+import { map, catchError, expand, filter, finalize, switchMap, tap } from 'rxjs/operators';
 
 import { ApiService } from './api';
 import { Document } from '../models/document';
@@ -19,6 +19,11 @@ import { ToastService } from './toast.service';
 import { withLoading } from 'src/app/shared/utils/rxjs-operators';
 
 export const UPLOAD_TOO_LARGE = 'Over 2 GB. The virus scan cannot check files this large.';
+
+/** How often {@link DocumentService.watchUploads} reads the upload list again while a file is scanning. */
+export const UPLOAD_POLL_MS = 30_000;
+
+const UPLOADS_FAILED = 'Failed to load uploads waiting for the virus scan.';
 
 const PUBLISH_REASON = 'Published in eagle-admin';
 const UNPUBLISH_REASON = 'Unpublished in eagle-admin';
@@ -39,9 +44,9 @@ export class DocumentService {
   private toast = inject(ToastService);
   private logger = inject(LoggingService);
 
-  /** One page of DEMI documents. `filters.project` takes the DEMI project id. */
-  listNative(params: DemiDocumentListParams = {}): Observable<DemiList<DemiDocument>> {
-    return this.demiApi.list<DemiDocument>('documents', params).pipe(
+  /** One page of DEMI documents. `filters.project` takes the DEMI project id. `fresh` skips the HTTP cache. */
+  listNative(params: DemiDocumentListParams = {}, { fresh = false } = {}): Observable<DemiList<DemiDocument>> {
+    return this.demiApi.list<DemiDocument>('documents', params, { fresh }).pipe(
       withLoading(this.loadingState, `demi-documents-${JSON.stringify(params)}`, 'Loading documents'),
       catchError(() => this.readFailed('Failed to load documents.', { rows: [] }))
     );
@@ -127,16 +132,33 @@ export class DocumentService {
 
   /** The project's uploads still scanning, and those the scan rejected in the last 30 days. `projectId` is the DEMI id. */
   pendingFor(projectId: string): Observable<DemiPendingUpload[]> {
-    // DemiApiService.list has no cache bypass, and a cached answer would show cleared files as scanning.
-    return this.http.get<DemiPendingUpload[]>(`${this.config.getDemiApiPath()}/intake/uploads`, {
-      params: { projectId },
-      headers: { 'cache-control': 'no-cache' }
-    }).pipe(
-      map(rows => rows ?? []),
-      catchError(err => {
-        this.logger.error(`Pending uploads for project ${projectId} failed to load`, 'DocumentService', err);
-        return this.readFailed('Failed to load uploads waiting for the virus scan.', [] as DemiPendingUpload[]);
+    return this.uploadsOf(projectId).pipe(
+      catchError(() => this.readFailed(UPLOADS_FAILED, [] as DemiPendingUpload[]))
+    );
+  }
+
+  /**
+   * {@link pendingFor}'s answer, read again every {@link UPLOAD_POLL_MS} while any row is `pending`.
+   * Completes once no row is pending. A failed read shows one toast and completes without an answer.
+   */
+  watchUploads(projectId: string): Observable<DemiPendingUpload[]> {
+    const stillScanning = (rows: DemiPendingUpload[]) => rows.some(row => row.scanStatus === 'pending');
+    return this.uploadsOf(projectId).pipe(
+      expand(rows => stillScanning(rows)
+        ? timer(UPLOAD_POLL_MS).pipe(switchMap(() => this.uploadsOf(projectId)))
+        : EMPTY),
+      // An empty answer here would read as every pending file cleared.
+      catchError(() => {
+        this.toast.error(UPLOADS_FAILED);
+        return EMPTY;
       })
+    );
+  }
+
+  // Past the HTTP cache: a cached answer would show cleared files as scanning.
+  private uploadsOf(projectId: string): Observable<DemiPendingUpload[]> {
+    return this.demiApi.list<DemiPendingUpload>('intake/uploads', { filters: { projectId } }, { fresh: true }).pipe(
+      map(page => page.rows)
     );
   }
 

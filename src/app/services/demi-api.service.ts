@@ -23,8 +23,10 @@ export class DemiApiService {
   private api = inject(ApiService);
   private configService = inject(ConfigService);
 
-  list<T>(kind: string, params: DemiListParams = {}): Observable<DemiList<T>> {
-    return this.http.get<T[]>(this.url(kind), { params: toHttpParams(params), observe: 'response' }).pipe(
+  /** `fresh` skips the 15-minute HTTP cache, as {@link get} does. */
+  list<T>(kind: string, params: DemiListParams = {}, { fresh = false } = {}): Observable<DemiList<T>> {
+    const headers = fresh ? { 'cache-control': 'no-cache' } : undefined;
+    return this.http.get<T[]>(this.url(kind), { params: toHttpParams(params), headers, observe: 'response' }).pipe(
       map(res => ({ rows: res.body ?? [], total: totalFrom(res.headers.get('x-total-count')) })),
       catchError(err => this.fail(err))
     );
