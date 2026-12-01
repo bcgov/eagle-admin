@@ -87,7 +87,6 @@ export class ProjectDocumentsUploadComponent implements OnInit {
   public myForm: UntypedFormGroup;
   public docNameInvalid = false;
   public legislationYear = '2018';
-  public publishDoc = false;
   public uploadInProgress = false;
 
   ngOnInit() {
@@ -139,11 +138,10 @@ export class ProjectDocumentsUploadComponent implements OnInit {
   }
 
   public uploadAndPublish() {
-    this.publishDoc = true;
-    this.uploadDocuments();
+    this.uploadDocuments(true);
   }
 
-  public uploadDocuments() {
+  public uploadDocuments(publishOnRelease = false) {
     this.uploadInProgress = true;
 
     const form = this.myForm.value;
@@ -151,7 +149,7 @@ export class ProjectDocumentsUploadComponent implements OnInit {
       DateTime.fromJSDate(convertFormGroupNGBDateToJSDate(this.myForm.get(name).value)).toUTC().toISO();
     const observables = this.documents.map(doc => this.documentService.upload(doc.upfile, {
       projectId: this.currentProject.demiId,
-      publishOnRelease: this.publishDoc,
+      publishOnRelease,
       fields: {
         documentFileName: doc.documentFileName,
         documentSource: 'PROJECT',

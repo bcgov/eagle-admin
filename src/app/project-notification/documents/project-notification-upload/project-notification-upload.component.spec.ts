@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ChangeDetectorRef, signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { ProjectNotificationUploadComponent } from './project-notification-upload.component';
 import { ConfigService } from 'src/app/services/config.service';
 import { DocumentService, UPLOAD_TOO_LARGE } from 'src/app/services/document.service';
@@ -52,7 +52,7 @@ describe('ProjectNotificationUploadComponent', () => {
     expect(browse.textContent).toContain('browse');
   });
 
-  // One picked file and a filled form, so the Upload button is enabled.
+  // One picked file and a filled form, so both upload buttons are enabled.
   function createWithFile() {
     const fixture = TestBed.createComponent(ProjectNotificationUploadComponent);
     const file = new File(['x'], 'letter.pdf');
@@ -62,9 +62,9 @@ describe('ProjectNotificationUploadComponent', () => {
     fixture.componentInstance.myForm.patchValue({ type: 'doctype-1', author: 'Proponent', date: { year: 2026, month: 11, day: 4 } });
     fixture.componentRef.injector.get(ChangeDetectorRef).markForCheck();
     fixture.detectChanges();
-    const upload = Array.from(fixture.nativeElement.querySelectorAll('button[type="submit"]') as NodeListOf<HTMLButtonElement>)
-      .find(button => button.textContent.trim() === 'Upload');
-    return { fixture, upload, file };
+    const button = (text: string) => Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(each => each.textContent.trim() === text);
+    return { fixture, upload: button('Upload'), uploadAndPublish: button('Upload & Publish'), file };
   }
 
   it('sends each file to intake with the notification fields, under the notification DEMI id', () => {
@@ -93,6 +93,19 @@ describe('ProjectNotificationUploadComponent', () => {
         legislation: 2018
       }
     });
+  });
+
+  it('publishes on release from Upload & Publish only, and a later Upload after it failed does not', () => {
+    const { upload, uploadAndPublish } = createWithFile();
+    const published = () => documents.upload.calls.allArgs().map(([, request]) => request.publishOnRelease);
+    documents.upload.and.returnValue(throwError(() => new Error('intake unavailable')));
+
+    uploadAndPublish.click();
+    expect(published()).toEqual([true]);
+
+    documents.upload.calls.reset();
+    upload.click();
+    expect(published()).toEqual([false]);
   });
 
   it('refuses a file over 2 GB before any upload', () => {

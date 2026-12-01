@@ -63,7 +63,6 @@ export class ProjectNotificationUploadComponent implements OnInit {
   public loading = true;
   public docNameInvalid = false;
   public legislationYear = '2018';
-  public publishDoc = false;
   public documentMilestone = ['Project Notification'];
   public documentAuthor = ['Proponent', 'EAO'];
   public documentPhase = ['Project Designation'];
@@ -95,10 +94,8 @@ export class ProjectNotificationUploadComponent implements OnInit {
   }
 
   public uploadAndPublish() {
-    this.publishDoc = true;
-    this.uploadDocuments();
+    this.uploadDocuments(true);
   }
-
 
   public findID(name, objArr): string | null {
     let id = null;
@@ -111,7 +108,7 @@ export class ProjectNotificationUploadComponent implements OnInit {
     return id;
   }
 
-  public uploadDocuments() {
+  public uploadDocuments(publishOnRelease = false) {
     this.loading = true;
 
     let docAuthor = this.myForm.controls.author.value;
@@ -128,7 +125,7 @@ export class ProjectNotificationUploadComponent implements OnInit {
     // A notification's documents take its DEMI id as their parent; `_id` is the Eagle id once sync-out gave it one.
     const observables = this.documents.map(doc => this.documentService.upload(doc.upfile, {
       projectId: this.currentProject.demiId,
-      publishOnRelease: this.publishDoc,
+      publishOnRelease,
       fields: {
         documentFileName: doc.documentFileName,
         documentSource: 'PROJECT-NOTIFICATION',

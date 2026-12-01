@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { signal } from '@angular/core';
+import { ChangeDetectorRef, signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { ProjectDocumentsUploadComponent } from './project-documents-upload.component';
 import { ConfigService } from 'src/app/services/config.service';
 import { DocumentService, UPLOAD_TOO_LARGE } from 'src/app/services/document.service';
@@ -98,13 +98,24 @@ describe('ProjectDocumentsUploadComponent', () => {
     });
   });
 
-  it('asks intake to publish on release only from Upload and Publish', () => {
-    const component = create().componentInstance;
+  it('publishes on release from Upload & Publish only, and a later Upload after it failed does not', () => {
+    const fixture = create();
+    const component = fixture.componentInstance;
     component.addDocuments([fileOf('a.pdf'), fileOf('b.pdf')]);
+    component.myForm.patchValue({ doctypesel: 'type-1', authorsel: 'author-1', labelsel: 'milestone-1', projectphasesel: 'phase-1' });
+    fixture.componentRef.injector.get(ChangeDetectorRef).markForCheck();
+    fixture.detectChanges();
+    const button = (text: string) => Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(each => each.textContent.trim() === text);
+    const published = () => documents.upload.calls.allArgs().map(([, request]) => request.publishOnRelease);
+    documents.upload.and.returnValue(throwError(() => new Error('intake unavailable')));
 
-    component.uploadAndPublish();
+    button('Upload & Publish').click();
+    expect(published()).toEqual([true, true]);
 
-    expect(documents.upload.calls.allArgs().map(([, request]) => request.publishOnRelease)).toEqual([true, true]);
+    documents.upload.calls.reset();
+    button('Upload').click();
+    expect(published()).toEqual([false, false]);
   });
 
   it('refuses a file over 2 GB before any upload and keeps the other files', () => {
