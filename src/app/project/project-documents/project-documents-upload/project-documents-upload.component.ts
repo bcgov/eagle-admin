@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, computed, DestroyRef, ChangeDetectionStrategy} from '@angular/core';
+import { Component, OnInit, inject, computed, signal, DestroyRef, ChangeDetectionStrategy} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { UntypedFormGroup, UntypedFormControl } from '@angular/forms';
 import { NgbDateStruct, NgbDatepickerModule } from '@ng-bootstrap/ng-bootstrap';
@@ -87,7 +87,7 @@ export class ProjectDocumentsUploadComponent implements OnInit {
   public myForm: UntypedFormGroup;
   public docNameInvalid = false;
   public legislationYear = '2018';
-  public uploadInProgress = false;
+  public readonly uploadInProgress = signal(false);
 
   ngOnInit() {
     this.currentProject = this.storageService.currentProjectData;
@@ -142,7 +142,7 @@ export class ProjectDocumentsUploadComponent implements OnInit {
   }
 
   public uploadDocuments(publishOnRelease = false) {
-    this.uploadInProgress = true;
+    this.uploadInProgress.set(true);
 
     const form = this.myForm.value;
     const isoDate = (name: string) =>
@@ -185,12 +185,12 @@ export class ProjectDocumentsUploadComponent implements OnInit {
               message = `Upload failed: ${error.statusText}`;
             }
             this.toastService.error(message);
-            this.uploadInProgress = false;
+            this.uploadInProgress.set(false);
           },
         complete: () => {
           this.toastService.success(UPLOADED_PENDING_SCAN);
           this.router.navigate(['p', this.currentProject._id, 'project-documents']);
-          this.uploadInProgress = false;
+          this.uploadInProgress.set(false);
         }
       });
   }

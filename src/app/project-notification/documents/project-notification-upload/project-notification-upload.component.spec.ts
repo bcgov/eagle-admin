@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { ChangeDetectorRef, signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
+import { DemiUploadEvent } from 'src/app/models/demi/document';
 import { ProjectNotificationUploadComponent } from './project-notification-upload.component';
 import { ConfigService } from 'src/app/services/config.service';
 import { DocumentService, UPLOAD_TOO_LARGE } from 'src/app/services/document.service';
@@ -106,6 +107,22 @@ describe('ProjectNotificationUploadComponent', () => {
     documents.upload.calls.reset();
     upload.click();
     expect(published()).toEqual([false]);
+  });
+
+  it('disables both upload buttons while an upload runs and enables them when it fails', () => {
+    const { fixture, upload, uploadAndPublish } = createWithFile();
+    const intake = new Subject<DemiUploadEvent>();
+    documents.upload.and.returnValue(intake);
+
+    upload.click();
+    fixture.detectChanges();
+    expect(upload.disabled).toBeTrue();
+    expect(uploadAndPublish.disabled).toBeTrue();
+
+    intake.error(new Error('intake unavailable'));
+    fixture.detectChanges();
+    expect(upload.disabled).toBeFalse();
+    expect(uploadAndPublish.disabled).toBeFalse();
   });
 
   it('refuses a file over 2 GB before any upload', () => {

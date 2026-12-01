@@ -1,4 +1,4 @@
-import { Component, OnInit, DestroyRef, inject, computed, ChangeDetectionStrategy} from '@angular/core';
+import { Component, OnInit, DestroyRef, inject, computed, signal, ChangeDetectionStrategy} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { UntypedFormGroup, UntypedFormControl } from '@angular/forms';
 import { NgbDateStruct } from '@ng-bootstrap/ng-bootstrap';
@@ -60,7 +60,7 @@ export class ProjectNotificationUploadComponent implements OnInit {
   public datePosted: NgbDateStruct = null;
   public dateUploaded: NgbDateStruct = null;
   public myForm: UntypedFormGroup;
-  public loading = true;
+  public readonly loading = signal(true);
   public docNameInvalid = false;
   public legislationYear = '2018';
   public documentMilestone = ['Project Notification'];
@@ -82,11 +82,7 @@ export class ProjectNotificationUploadComponent implements OnInit {
       'author': new UntypedFormControl({ value: this.documentAuthor[0] }),
       'date': new UntypedFormControl({ value: new Date() })
     });
-    this.loading = false;
-  }
-
-  populateForm() {
-    this.loading = false;
+    this.loading.set(false);
   }
 
   register(myForm: UntypedFormGroup) {
@@ -109,7 +105,7 @@ export class ProjectNotificationUploadComponent implements OnInit {
   }
 
   public uploadDocuments(publishOnRelease = false) {
-    this.loading = true;
+    this.loading.set(true);
 
     let docAuthor = this.myForm.controls.author.value;
     if (docAuthor === 'Proponent') {
@@ -153,12 +149,12 @@ export class ProjectNotificationUploadComponent implements OnInit {
         error: error => {
           this.logger.error('document upload failed', 'ProjectNotificationUploadComponent', error);
           this.toastService.error(error.message || 'Could not upload document');
-          this.loading = false;
+          this.loading.set(false);
         },
         complete: () => {
           this.toastService.success(UPLOADED_PENDING_SCAN);
           this.router.navigate(['pn', this.currentProject._id, 'project-notification-documents']);
-          this.loading = false;
+          this.loading.set(false);
         }
       });
   }

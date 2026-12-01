@@ -13,13 +13,13 @@
   </ol>
 </nav>
 <div class="container-fluid-padding">
-  @if (uploadInProgress) {
+  @if (uploadInProgress()) {
     <div class="spinner-container">
       <div class="spinner-new rotating"></div>
     </div>
   }
 
-  @if (!uploadInProgress) {
+  @if (!uploadInProgress()) {
   <div class="form-group mb-0">
     <form [formGroup]="myForm" (ngSubmit)="register(myForm)" novalidate>
       <div class="form-row">

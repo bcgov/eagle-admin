@@ -1,7 +1,8 @@
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ChangeDetectorRef, signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
+import { DemiUploadEvent } from 'src/app/models/demi/document';
 import { ProjectDocumentsUploadComponent } from './project-documents-upload.component';
 import { ConfigService } from 'src/app/services/config.service';
 import { DocumentService, UPLOAD_TOO_LARGE } from 'src/app/services/document.service';
@@ -46,6 +47,23 @@ describe('ProjectDocumentsUploadComponent', () => {
     const file = new File(['x'], name);
     Object.defineProperty(file, 'size', { value: megabytes * 1024 ** 2 });
     return file;
+  }
+
+  // Two picked files and the required selects filled, so both upload buttons are enabled.
+  function createReady() {
+    const fixture = create();
+    fixture.componentInstance.addDocuments([fileOf('a.pdf'), fileOf('b.pdf')]);
+    fixture.componentInstance.myForm.patchValue({
+      doctypesel: 'type-1', authorsel: 'author-1', labelsel: 'milestone-1', projectphasesel: 'phase-1'
+    });
+    fixture.componentRef.injector.get(ChangeDetectorRef).markForCheck();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  function button(fixture: ComponentFixture<ProjectDocumentsUploadComponent>, text: string): HTMLButtonElement | undefined {
+    return Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(each => each.textContent.trim() === text);
   }
 
   it('renders the file picker browse button', () => {
@@ -99,23 +117,32 @@ describe('ProjectDocumentsUploadComponent', () => {
   });
 
   it('publishes on release from Upload & Publish only, and a later Upload after it failed does not', () => {
-    const fixture = create();
-    const component = fixture.componentInstance;
-    component.addDocuments([fileOf('a.pdf'), fileOf('b.pdf')]);
-    component.myForm.patchValue({ doctypesel: 'type-1', authorsel: 'author-1', labelsel: 'milestone-1', projectphasesel: 'phase-1' });
-    fixture.componentRef.injector.get(ChangeDetectorRef).markForCheck();
-    fixture.detectChanges();
-    const button = (text: string) => Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
-      .find(each => each.textContent.trim() === text);
+    const fixture = createReady();
     const published = () => documents.upload.calls.allArgs().map(([, request]) => request.publishOnRelease);
     documents.upload.and.returnValue(throwError(() => new Error('intake unavailable')));
 
-    button('Upload & Publish').click();
+    button(fixture, 'Upload & Publish').click();
     expect(published()).toEqual([true, true]);
 
     documents.upload.calls.reset();
-    button('Upload').click();
+    button(fixture, 'Upload').click();
     expect(published()).toEqual([false, false]);
+  });
+
+  it('hides both upload buttons while an upload runs and brings them back when it fails', () => {
+    const fixture = createReady();
+    const intake = new Subject<DemiUploadEvent>();
+    documents.upload.and.returnValue(intake);
+
+    button(fixture, 'Upload').click();
+    fixture.detectChanges();
+    expect(button(fixture, 'Upload')).toBeUndefined();
+    expect(button(fixture, 'Upload & Publish')).toBeUndefined();
+
+    intake.error(new Error('intake unavailable'));
+    fixture.detectChanges();
+    expect(button(fixture, 'Upload').disabled).toBeFalse();
+    expect(button(fixture, 'Upload & Publish').disabled).toBeFalse();
   });
 
   it('refuses a file over 2 GB before any upload and keeps the other files', () => {
