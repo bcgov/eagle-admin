@@ -1,10 +1,11 @@
-import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { ActivatedRoute, Router, provideRouter } from '@angular/router';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of } from 'rxjs';
+import { Observable, Subject, of } from 'rxjs';
 import { ProjectDocumentsComponent } from './project-documents.component';
 import { ConfigService } from 'src/app/services/config.service';
-import { DocumentService } from 'src/app/services/document.service';
+import { DocumentService, UPLOAD_POLL_MS } from 'src/app/services/document.service';
+import { DemiPendingUpload } from 'src/app/models/demi/document';
 import { LoggingService } from 'src/app/services/logging.service';
 import { StorageService } from 'src/app/services/storage.service';
 import { ToastService } from 'src/app/services/toast.service';
@@ -24,7 +25,7 @@ describe('ProjectDocumentsComponent Actions menu', () => {
         provideRouter([]),
         { provide: ConfigService, useValue: { lists: [], ensureListsLoaded: () => Promise.resolve() } },
         { provide: StorageService, useValue: { currentProjectData: { _id: 'proj123', demiId: '7', name: 'Test Project' }, state: {} } },
-        { provide: DocumentService, useValue: { listNative: () => of({ rows: [], total: 0 }), pendingFor: () => of([]) } },
+        { provide: DocumentService, useValue: { listNative: () => of({ rows: [], total: 0 }), watchUploads: () => of([]) } },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['log', 'warn', 'error']) }
       ]
     }).compileComponents();
@@ -100,11 +101,11 @@ describe('ProjectDocumentsComponent paging and sort', () => {
   let documentService: jasmine.SpyObj<DocumentService>;
 
   // Loads the page with the given rows on page 3 and total match count.
-  function load(rows: any[], total: number, params: object = urlParams) {
+  function load(rows: any[], total: number, params: object = urlParams, uploads: Observable<DemiPendingUpload[]> = of([])) {
     storage = { currentProjectData: { _id: 'p1', demiId: '7', legislationYear: 2002 }, state: {} };
-    documentService = jasmine.createSpyObj('DocumentService', ['listNative', 'publish', 'unPublish', 'delete', 'downloadNative', 'pendingFor']);
+    documentService = jasmine.createSpyObj('DocumentService', ['listNative', 'publish', 'unPublish', 'delete', 'downloadNative', 'watchUploads']);
     documentService.listNative.and.returnValue(of({ rows, total }));
-    documentService.pendingFor.and.returnValue(of([]));
+    documentService.watchUploads.and.returnValue(uploads);
     documentService.publish.and.returnValue(of({} as any));
     documentService.unPublish.and.returnValue(of({} as any));
     documentService.delete.and.returnValue(of({} as any));
@@ -123,10 +124,9 @@ describe('ProjectDocumentsComponent paging and sort', () => {
       ]
     });
     navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
-    // No detectChanges: the handlers under test need no rendered template.
     pageFixture = TestBed.createComponent(ProjectDocumentsComponent);
     component = pageFixture.componentInstance;
-    component.ngOnInit();
+    pageFixture.detectChanges();
     flushMicrotasks();
   }
 
@@ -346,4 +346,92 @@ describe('ProjectDocumentsComponent paging and sort', () => {
 
     expect(component.isEnabled('publish')).toBeTrue();
   }));
+
+  describe('upload rows', () => {
+    const page1 = { ...urlParams, currentPageCategorized: '1' };
+    const upload = (id: string, documentSource = 'PROJECT'): DemiPendingUpload =>
+      ({ id, displayName: id, scanStatus: 'pending', scanRejectReason: null, createdAt: '2026-12-01T00:00:00Z', scannedAt: null, documentSource });
+    const rows = () => component.categorizedDocumentTableData.data;
+    const ids = () => rows().map(row => row.id);
+    const freshReads = () => documentService.listNative.calls.allArgs().filter(([, options]) => options?.fresh);
+
+    it('puts the project uploads first on page 1, with no checkbox, and leaves comment attachments out', fakeAsync(() => {
+      load([doc('d1', true), doc('d2', false)], 2, page1, of([upload('u1'), upload('c1', 'COMMENT')]));
+
+      expect(ids()).toEqual(['u1', 'd1', 'd2']);
+      expect(rows()[0]).toEqual(jasmine.objectContaining({ selectable: false, scanStatus: 'pending' }));
+    }));
+
+    for (const [where, params] of [['under a keyword', { ...page1, keywords: 'dam' }], ['on page 2', { ...page1, currentPageCategorized: '2' }]]) {
+      it(`shows no upload row ${where}`, fakeAsync(() => {
+        load([doc('d1', true)], 11, params as object, of([upload('u1')]));
+        expect(ids()).toEqual(['d1']);
+      }));
+    }
+
+    it('shows a file once when both the list and the uploads hold it', fakeAsync(() => {
+      load([doc('u1', false)], 1, page1, of([upload('u1')]));
+      expect(ids()).toEqual(['u1']);
+      expect(rows()[0].scanStatus).toBeUndefined();
+    }));
+
+    it('shows the table, not "No Documents found.", for one upload and no documents', fakeAsync(() => {
+      load([], 0, page1, of([upload('u1')]));
+      pageFixture.detectChanges();
+
+      expect(pageFixture.nativeElement.querySelector('app-table-template')).not.toBeNull();
+      expect(pageFixture.nativeElement.textContent).not.toContain('No Documents found.');
+      pageFixture.destroy();
+    }));
+
+    it('re-reads the same page fresh once a file clears, and keeps its row until the list holds it', fakeAsync(() => {
+      const answers = new Subject<DemiPendingUpload[]>();
+      load([doc('d1', true)], 1, page1, answers);
+      answers.next([upload('u1')]);
+      documentService.listNative.and.returnValues(
+        of({ rows: [doc('d1', true)], total: 1 }),
+        of({ rows: [doc('u1', false), doc('d1', true)], total: 2 })
+      );
+
+      answers.next([]);
+      answers.complete();
+      tick(0);
+
+      expect(freshReads()).toEqual([[documentService.listNative.calls.first().args[0], { fresh: true }]]);
+      expect(ids()).toEqual(['u1', 'd1']);
+      expect(rows()[0].scanStatus).toBe('clean');
+
+      tick(UPLOAD_POLL_MS);
+      expect(ids()).toEqual(['u1', 'd1']);
+      expect(rows()[0].scanStatus).toBeUndefined();
+
+      tick(UPLOAD_POLL_MS * 2);
+      expect(freshReads().length).toBe(2);
+    }));
+
+    it('drops a cleared row after 12 fresh reads that lack it, and reads no more', fakeAsync(() => {
+      const answers = new Subject<DemiPendingUpload[]>();
+      load([doc('d1', true)], 1, page1, answers);
+      answers.next([upload('u1')]);
+      answers.next([]);
+      answers.complete();
+
+      tick(UPLOAD_POLL_MS * 11);
+      expect(freshReads().length).toBe(12);
+      expect(ids()).toEqual(['d1']);
+
+      tick(UPLOAD_POLL_MS * 2);
+      expect(freshReads().length).toBe(12);
+    }));
+
+    it('never downloads an upload row after select-all', fakeAsync(() => {
+      load([doc('d1', true)], 1, page1, of([upload('u1')]));
+      documentService.downloadNative.and.resolveTo();
+
+      component.selectAction('selectAll');
+      component.selectAction('download');
+
+      expect(documentService.downloadNative.calls.allArgs()).toEqual([['d1']]);
+    }));
+  });
 });

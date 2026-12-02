@@ -1,4 +1,4 @@
-import { TestBed, fakeAsync, flushMicrotasks } from '@angular/core/testing';
+import { TestBed, fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -9,6 +9,7 @@ import { KeycloakService } from 'src/app/services/keycloak.service';
 import { LoggingService } from 'src/app/services/logging.service';
 import { StorageService } from 'src/app/services/storage.service';
 import { ToastService } from 'src/app/services/toast.service';
+import { UPLOAD_POLL_MS } from 'src/app/services/document.service';
 
 describe('ProjectNotificationDocumentsComponent', () => {
   let http: HttpTestingController;
@@ -35,7 +36,7 @@ describe('ProjectNotificationDocumentsComponent', () => {
     };
   });
 
-  // The intake banner asks for pending uploads on every load; these specs do not cover it.
+  // The upload watch asks for the notification's uploads on every load; most specs here answer none.
   const INTAKE = '/demi/api/intake/uploads';
 
   afterEach(() => {
@@ -180,6 +181,48 @@ describe('ProjectNotificationDocumentsComponent', () => {
       component.selectAction('copyLink');
 
       expect(copied).toBe(`${window.location.origin}/demi-search/documents/uuid-1/download`);
+    });
+  });
+
+  describe('upload rows', () => {
+    const DOCUMENTS = '/demi/api/documents';
+    const upload = (id: string, documentSource = 'PROJECT-NOTIFICATION') =>
+      ({ id, displayName: id, scanStatus: 'pending', scanRejectReason: null, createdAt: '2026-12-01T00:00:00Z', scannedAt: null, documentSource });
+    const notice = (id: string) => ({ id, eagleId: null, projectId: 'notification-1', documentSource: 'PROJECT-NOTIFICATION', displayName: id });
+
+    it('lists a scanning upload first and re-reads the list fresh once the scan clears it', fakeAsync(() => {
+      const fixture = TestBed.createComponent(ProjectNotificationDocumentsComponent);
+      fixture.detectChanges();
+      http.expectOne(r => r.url === DOCUMENTS).flush([notice('n1')], { headers: { 'x-total-count': '1' } });
+      http.expectOne(r => r.url === INTAKE).flush([upload('u1'), upload('c1', 'COMMENT')]);
+      const rows = () => fixture.componentInstance.documentTableData().data;
+      expect(rows().map(row => row.id)).toEqual(['u1', 'n1']);
+
+      tick(UPLOAD_POLL_MS);
+      http.expectOne(r => r.url === INTAKE).flush([]);
+      tick(0);
+      const fresh = http.expectOne(r => r.url === DOCUMENTS);
+      expect(fresh.request.headers.get('cache-control')).toBe('no-cache');
+      expect(fresh.request.params.get('page')).toBe('1');
+      expect(rows()[0].scanStatus).toBe('clean');
+      fresh.flush([notice('u1'), notice('n1')], { headers: { 'x-total-count': '2' } });
+
+      expect(rows().map(row => row.id)).toEqual(['u1', 'n1']);
+      expect(rows()[0].scanStatus).toBeUndefined();
+    }));
+
+    it('hides Upload Document(s) at 19 documents and 1 scanning upload', async () => {
+      const fixture = TestBed.createComponent(ProjectNotificationDocumentsComponent);
+      fixture.detectChanges();
+      http.expectOne(r => r.url === DOCUMENTS).flush([notice('n1')], { headers: { 'x-total-count': '19' } });
+      http.expectOne(r => r.url === INTAKE).flush([upload('u1')]);
+      fixture.nativeElement.querySelector('#actionDropdown').click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(document.querySelector('[aria-labelledby="actionDropdown"]')).not.toBeNull();
+      expect(document.querySelector('#button-upl')).toBeNull();
+      fixture.destroy();
     });
   });
 });

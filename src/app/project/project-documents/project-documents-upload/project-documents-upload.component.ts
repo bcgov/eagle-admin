@@ -16,7 +16,7 @@ import { FileUploadComponent } from 'src/app/file-upload/file-upload.component';
 import { ReactiveFormsModule } from '@angular/forms';
 import { LoggingService } from 'src/app/services/logging.service';
 
-export const UPLOADED_PENDING_SCAN = 'Uploaded. Files appear in the list after the virus scan clears them, usually within 10 minutes.';
+export const UPLOADED_PENDING_SCAN = 'Uploaded. The files are in the list with a scan icon until the virus scan clears them.';
 /** False, with a toast, for a file the virus scan cannot check. Replaces the picker's size check, which drops the whole batch. */
 export function scannable(file: File, toast: ToastService): boolean {
   if (file.size <= MAX_UPLOAD_BYTES) {
