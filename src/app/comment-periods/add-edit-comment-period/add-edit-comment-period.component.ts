@@ -19,6 +19,7 @@ import { legacyDocumentRow } from 'src/app/project/project-documents/document-ed
 import { StorageService } from 'src/app/services/storage.service';
 import { convertJSDateToNGBDate, convertFormGroupNGBDateToJSDate, isNgbDate, routeParentId } from 'src/app/shared/utils/utils';
 import { LoggingService } from 'src/app/services/logging.service';
+import { listYear } from 'src/app/projects/add-edit-project/edit-tabs';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -97,7 +98,7 @@ export class AddEditCommentPeriodComponent implements OnInit {
     this.parentId = routeParentId(this.route.snapshot.paramMap);
 
     this.configService.lists.forEach(listItem => {
-      if (listItem && listItem.type === 'label' && listItem.legislation === currentProject.legislationYear) {
+      if (listItem && listItem.type === 'label' && listItem.legislation === listYear(currentProject.legislationYear)) {
         this.milestones.push(Object.assign({}, listItem));
       }
     });
