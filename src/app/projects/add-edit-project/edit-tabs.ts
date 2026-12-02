@@ -18,9 +18,12 @@ export const EDIT_TABS: readonly IAddEditTab[] = [
   { label: '2018 Environmental Assessment Act', link: 'form-2018', years: ['legislation_2018'] },
 ];
 
-/** A tab's pickers, in list order. Lists hold only 2002 and 2018 values; a 1996 project uses the 2002 codes. */
+/** The List legislation for a project year. Lists hold only 2002 and 2018 values; a 1996 project uses the 2002 codes. */
+export const listYear = (year: number | null | undefined) => year === 1996 ? 2002 : year;
+
+/** A tab's pickers, in list order. */
 export function tabLists(lists: List[], year: number) {
-  const act = year === 1996 ? 2002 : year;
+  const act = listYear(year);
   const ofType = (type: string) => lists
     .filter(item => item.type === type && Number(item.legislation) === act)
     .sort((a, b) => (a.listOrder || 0) - (b.listOrder || 0));

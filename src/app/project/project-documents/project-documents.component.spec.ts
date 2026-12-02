@@ -1,5 +1,7 @@
 import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks } from '@angular/core/testing';
 import { ActivatedRoute, Router, provideRouter } from '@angular/router';
+import { By } from '@angular/platform-browser';
+import { NgSelectComponent } from '@ng-select/ng-select';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of } from 'rxjs';
 import { ProjectDocumentsComponent } from './project-documents.component';
@@ -76,11 +78,15 @@ describe('ProjectDocumentsComponent Actions menu', () => {
 const urlParams = { currentPageCategorized: '3', pageSizeCategorized: '10', sortByCategorized: '+displayName' };
 
 const lists = [
-  { id: 'm1', type: 'label', legislation: 2002 },
-  { id: 'm2', type: 'label', legislation: 2002 },
-  { id: 't1', type: 'doctype', legislation: 2002 },
-  { id: 'a1', type: 'author', legislation: 2002 },
-  { id: 'ph1', type: 'projectPhase', legislation: 2002 }
+  { id: 'm1', type: 'label', name: 'Scoping', legislation: 2002 },
+  { id: 'm2', type: 'label', name: 'Review', legislation: 2002 },
+  { id: 'm18', type: 'label', name: 'Scoping', legislation: 2018 },
+  { id: 't1', type: 'doctype', name: 'Letter', legislation: 2002 },
+  { id: 't18', type: 'doctype', name: 'Letter', legislation: 2018 },
+  { id: 'a1', type: 'author', name: 'EAO', legislation: 2002 },
+  { id: 'a18', type: 'author', name: 'EAO', legislation: 2018 },
+  { id: 'ph1', type: 'projectPhase', name: 'Pre-EA', legislation: 2002 },
+  { id: 'ph18', type: 'projectPhase', name: 'Early Engagement', legislation: 2018 }
 ];
 
 // Legacy project from the route resolver: `_id` is the Eagle id, `demiId` the DEMI one.
@@ -97,8 +103,8 @@ describe('ProjectDocumentsComponent paging and sort', () => {
   let documentService: jasmine.SpyObj<DocumentService>;
 
   // Loads the page with the given rows on page 3 and total match count.
-  function load(rows: any[], total: number, params: object = urlParams) {
-    storage = { currentProjectData: { _id: 'p1', demiId: '7', legislationYear: 2002 }, state: {} };
+  function load(rows: any[], total: number, params: object = urlParams, legislationYear: number | null = 2002) {
+    storage = { currentProjectData: { _id: 'p1', demiId: '7', legislationYear }, state: {} };
     documentService = jasmine.createSpyObj('DocumentService', ['listNative', 'publish', 'unPublish', 'delete', 'downloadNative']);
     documentService.listNative.and.returnValue(of({ rows, total }));
     documentService.publish.and.returnValue(of({} as any));
@@ -303,4 +309,36 @@ describe('ProjectDocumentsComponent paging and sort', () => {
 
     expect(component.isEnabled('publish')).toBeFalse();
   }));
+
+  describe('filter options', () => {
+    const optionIds = () => [component.milestones, component.authors, component.types, component.projectPhases]
+      .map(options => options.map(option => option.id));
+
+    it('gives a 1996 project the 2002 options', fakeAsync(() => {
+      load([], 0, urlParams, 1996);
+      expect(optionIds()).toEqual([['m1', 'm2'], ['a1'], ['t1'], ['ph1']]);
+    }));
+
+    it('gives a 2018 project only the 2018 options', fakeAsync(() => {
+      load([], 0, urlParams, 2018);
+      expect(optionIds()).toEqual([['m18'], ['a18'], ['t18'], ['ph18']]);
+    }));
+
+    it('gives a project with no year every option', fakeAsync(() => {
+      load([], 0, urlParams, null);
+      expect(optionIds()).toEqual([['m1', 'm2', 'm18'], ['a1', 'a18'], ['t1', 't18'], ['ph1', 'ph18']]);
+    }));
+
+    it('shows every-year Milestone options under their Act', fakeAsync(() => {
+      load([], 0, urlParams, null);
+      component.showFilters.milestone = true;
+      pageFixture.detectChanges();
+      pageFixture.debugElement.query(By.directive(NgSelectComponent)).componentInstance.open();
+      pageFixture.detectChanges();
+
+      const groups = Array.from(document.querySelectorAll('.ng-dropdown-panel .ng-optgroup')).map(el => el.textContent.trim());
+      expect(groups).toEqual(['2002 Act Terms', '2018 Act Terms']);
+      pageFixture.destroy();
+    }));
+  });
 });
