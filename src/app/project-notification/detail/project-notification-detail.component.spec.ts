@@ -56,13 +56,13 @@ describe('ProjectNotificationDetailComponent', () => {
     });
   });
 
-  it('reads the notification documents from DEMI by notification id, newest first', () => {
+  it('reads the notification documents from DEMI by its DEMI id, not its Eagle id, newest first', () => {
     create();
 
     expect(documents.listNative).toHaveBeenCalledOnceWith({
       pageSize: 100,
       sort: '-datePosted',
-      filters: { project: 'pn-eagle-1', documentSource: 'PROJECT-NOTIFICATION' } as any
+      filters: { project: 'pn-demi-1', documentSource: 'PROJECT-NOTIFICATION' } as any
     });
     expect(component.documents.map(d => d._id)).toEqual(['eagle-doc-1', null]);
     expect(component.loading).toBeFalse();

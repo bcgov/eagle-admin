@@ -51,11 +51,11 @@ export class ProjectNotificationDetailComponent implements OnInit {
     }
 
     this.loading = true;
-    // Notification documents store the notification id as their project.
+    // Notification documents store the notification's DEMI id as their project, intake uploads included.
     this.documentService.listNative({
       pageSize: 100,
       sort: '-datePosted',
-      filters: sourceFilters(this.projectNotification._id, 'PROJECT-NOTIFICATION')
+      filters: sourceFilters(this.projectNotification.demiId, 'PROJECT-NOTIFICATION')
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: res => {
         this.documents = res.rows.map(legacyDocumentRow);
