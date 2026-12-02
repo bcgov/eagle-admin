@@ -286,14 +286,6 @@ describe('DocumentService uploads and writes on DEMI', () => {
     http.expectNone(() => true);
   });
 
-  it('reads the pending list past the HTTP cache', () => {
-    service.pendingFor('7').subscribe();
-    http.expectOne('/demi/api/intake/uploads?projectId=7').flush([{ id: 'u1', scanStatus: 'pending' }]);
-
-    service.pendingFor('7').subscribe();
-    http.expectOne('/demi/api/intake/uploads?projectId=7').flush([]);
-  });
-
   it('reads a fresh documents list past the HTTP cache', () => {
     const documents = (r: HttpRequest<unknown>) => r.url === '/demi/api/documents';
     service.listNative({ filters: { project: '7' } }).subscribe();
@@ -351,14 +343,6 @@ describe('DocumentService uploads and writes on DEMI', () => {
 
     service.statusOf('u1').subscribe();
     http.expectOne('/demi/api/intake/uploads/u1').flush({ documentId: 'u1', scanStatus: 'clean' });
-  });
-
-  it('answers no pending rows and a toast when the list fails', async () => {
-    const rows = firstValueFrom(service.pendingFor('7'));
-    http.expectOne('/demi/api/intake/uploads?projectId=7').flush({ error: 'boom' }, { status: 500, statusText: 'Server Error' });
-
-    expect(await rows).toEqual([]);
-    expect(toast.error).toHaveBeenCalledWith('Failed to load uploads waiting for the virus scan.');
   });
 
   describe('writes to a DEMI-created row', () => {

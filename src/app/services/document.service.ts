@@ -130,16 +130,9 @@ export class DocumentService {
     return this.demiApi.get<DemiUploadStatus>('intake/uploads', id, { fresh: true });
   }
 
-  /** The project's uploads still scanning, and those the scan rejected in the last 30 days. `projectId` is the DEMI id. */
-  pendingFor(projectId: string): Observable<DemiPendingUpload[]> {
-    return this.uploadsOf(projectId).pipe(
-      catchError(() => this.readFailed(UPLOADS_FAILED, [] as DemiPendingUpload[]))
-    );
-  }
-
   /**
-   * {@link pendingFor}'s answer, read again every {@link UPLOAD_POLL_MS} while any row is `pending`.
-   * Completes once no row is pending. A failed read shows one toast and completes without an answer.
+   * Uploads under DEMI id `projectId` that are scanning or were rejected in the last 30 days, read every {@link UPLOAD_POLL_MS}
+   * until none is pending. A failed read shows one toast and completes without an answer.
    */
   watchUploads(projectId: string): Observable<DemiPendingUpload[]> {
     const stillScanning = (rows: DemiPendingUpload[]) => rows.some(row => row.scanStatus === 'pending');
