@@ -6,19 +6,21 @@ import { forkJoin, firstValueFrom } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
 import { ConfirmComponent } from 'src/app/confirm/confirm.component';
-import { DocumentService } from 'src/app/services/document.service';
+import { DocumentService, documentFetchUrl } from 'src/app/services/document.service';
 import { NotificationProjectService } from 'src/app/services/notification-project.service';
 import { StorageService } from 'src/app/services/storage.service';
 import { TableObject, TableColumn } from 'src/app/shared/components/table-template/table-object';
 import { TableParamsObject } from 'src/app/shared/components/table-template/table-params-object';
 import { Constants } from 'src/app/shared/utils/constants';
-import { encodeString } from 'src/app/shared/utils/utils';
 import { PnDocumentTableRowsComponent } from './project-notification-document-table-rows/project-notification-document-table-rows.component';
-import { isSelectableDocument, legacyDocumentRow, nativeDocumentSort, sourceFilters } from 'src/app/project/project-documents/document-edit/legacy-document-row';
+import { legacyDocumentRow, nativeDocumentSort, sourceFilters } from 'src/app/project/project-documents/document-edit/legacy-document-row';
 import { TableTemplateComponent } from 'src/app/shared/components/table-template/table-template.component';
 import { LoggingService } from 'src/app/services/logging.service';
 import { nextSortBy } from 'src/app/shared/utils/table-template-utils';
 import { legacyNotification } from 'src/app/models/demi/notification';
+import { DemiDocument, DemiDocumentListParams } from 'src/app/models/demi/document';
+import { DemiList } from 'src/app/models/demi/demi-list';
+import { UploadRows } from 'src/app/shared/utils/upload-rows';
 
 @Component({
   selector: 'app-project-notification-documents',
@@ -47,6 +49,8 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
   public readonly constants = Constants;
 
   private docs: any[] = [];
+
+  public readonly uploads = new UploadRows('PROJECT-NOTIFICATION');
 
   // Signals — OnPush tracks these automatically, no detectChanges() needed
   public loading = signal(true);
@@ -110,6 +114,21 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
     this.tableParams.pageSize = 10;
     this.tableParams.currentPage = 1;
     this.refreshDocuments();
+
+    const notificationId = this.currentProject()?.demiId;
+    if (notificationId) {
+      this.uploads.watch(
+        this.documentService.watchUploads(notificationId),
+        () => this.documentService.listNative(this.listParams(notificationId), { fresh: true })
+      )
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe(list => list ? this.showDocuments(list, true) : this.setRowData(true));
+    }
+  }
+
+  /** Pending uploads count toward the 20-document cap; rejected ones do not. */
+  public canUpload(): boolean {
+    return this.tableParams.totalListItems + this.uploads.arriving() < 20;
   }
 
   public selectAction(action) {
@@ -196,7 +215,7 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
           if (tableData) {
             tableData.data.forEach(item => {
               if (item.checkbox && !item.isPublished) {
-                observables.push(this.documentService.publish(item._id));
+                observables.push(this.documentService.publish(item.id));
               }
             });
           }
@@ -246,7 +265,7 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
           if (tableData) {
             tableData.data.forEach(item => {
               if (item.checkbox && item.isPublished) {
-                observables.push(this.documentService.unPublish(item._id));
+                observables.push(this.documentService.unPublish(item.id));
               }
             });
           }
@@ -296,7 +315,7 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
           if (tableData) {
             tableData.data.forEach(item => {
               if (item.checkbox === true) {
-                itemsToDelete.push(firstValueFrom(this.documentService.delete(item)));
+                itemsToDelete.push(firstValueFrom(this.documentService.delete(item.id)));
               }
             });
           }
@@ -320,39 +339,52 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
   private refreshDocuments(): void {
     this.loading.set(true);
     const project = this.currentProject();
-    if (!project?._id) { return; }
+    if (!project?.demiId) { return; }
 
-    this.loadDocuments(project._id, () => {
+    this.loadDocuments(project.demiId, () => {
       this.selectedCount.set({ categorized: 0, total: 0 });
       this.canPublish.set(false);
       this.canUnpublish.set(false);
     });
   }
 
-  /** Notification documents store the notification id as their project. */
-  private loadDocuments(notificationId: string, onLoaded?: () => void): void {
-    this.documentService.listNative({
+  /** Notification documents store the notification's DEMI id as their project, intake uploads included. */
+  private listParams(notificationId: string): DemiDocumentListParams {
+    return {
       page: this.tableParams.currentPage,
       pageSize: this.tableParams.pageSize,
       count: true,
       sort: nativeDocumentSort(this.tableParams.sortBy) ?? '-datePosted',
       filters: sourceFilters(notificationId, 'PROJECT-NOTIFICATION')
-    })
+    };
+  }
+
+  private loadDocuments(notificationId: string, onLoaded?: () => void): void {
+    this.documentService.listNative(this.listParams(notificationId))
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(res => {
-        this.docs = res.rows.map(legacyDocumentRow);
-        this.tableParams.totalListItems = res.total ?? 0;
-        this.setRowData();
+        this.showDocuments(res);
         onLoaded?.();
         this.loading.set(false);
       });
   }
 
-  setRowData() {
-    if (this.docs && this.docs.length > 0) {
-      const documentList = this.docs.map((document) => {
+  private showDocuments(res: DemiList<DemiDocument>, keepChecks = false): void {
+    this.docs = res.rows.map(legacyDocumentRow);
+    this.tableParams.totalListItems = res.total ?? 0;
+    this.setRowData(keepChecks);
+  }
+
+  /** Upload rows go first on page 1 only. `keepChecks` keeps the checked rows when only the upload rows changed. */
+  setRowData(keepChecks = false) {
+    const docs = this.docs ?? [];
+    const uploadRows = this.tableParams.currentPage === 1 ? this.uploads.rowsBeside(docs.map(document => document.id)) : [];
+    if (docs.length > 0 || uploadRows.length > 0) {
+      const checked = new Set(keepChecks ? this.documentTableData()?.data.filter(row => row.checkbox).map(row => row.id) : []);
+      const documentList = [...uploadRows, ...docs.map((document) => {
         return {
-          selectable: isSelectableDocument(document, 'PROJECT-NOTIFICATION'),
+          checkbox: checked.has(document.id),
+          selectable: document.documentSource === 'PROJECT-NOTIFICATION',
           displayName: document.displayName,
           documentFileName: document.documentFileName,
           documentAuthor: document.documentAuthor,
@@ -367,7 +399,7 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
           isFeatured: false,
           sortOrder: 0,
         };
-      });
+      })];
 
       this.documentTableData.set(new TableObject(
         PnDocumentTableRowsComponent,
@@ -389,9 +421,9 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
     this.loading.set(true);
     this.tableParams.currentPage = page;
     const project = this.currentProject();
-    if (!project?._id) { return; }
+    if (!project?.demiId) { return; }
 
-    this.loadDocuments(project._id);
+    this.loadDocuments(project.demiId);
   }
 
   isEnabled(button) {
@@ -454,13 +486,7 @@ export class ProjectNotificationDocumentsComponent implements OnInit {
     selBox.style.left = '0';
     selBox.style.top = '0';
     selBox.style.opacity = '0';
-    const safeName = encodeString(
-      item.documentFileName,
-      true
-    );
-    selBox.value =
-      window.location.origin +
-      `/api/document/${item._id}/fetch/${safeName}`;
+    selBox.value = window.location.origin + documentFetchUrl(item);
     document.body.appendChild(selBox);
     selBox.focus();
     selBox.select();

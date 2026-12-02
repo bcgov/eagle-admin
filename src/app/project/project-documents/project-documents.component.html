@@ -44,6 +44,7 @@
       </div>
     </div>
   </h1>
+  <p class="visually-hidden" aria-live="polite">{{ uploads.announcement() }}</p>
   <form #f="ngForm" class="search-form ui form" (ngSubmit)="onSubmit()">
     <div class="search-area">
       <div class="input-group main-search-field">
@@ -284,10 +285,9 @@
   </form>
 
   <div class="content-container">
-    @if (this.tableParams.totalListItemsCategorized > 0) {
+    @if (categorizedDocumentTableData?.data.length) {
     <div>
-      @if (!loading() && this.tableParams.totalListItemsCategorized != 0 && categorizedDocumentTableData &&
-      categorizedDocumentTableData.data.length) {
+      @if (!loading()) {
       <app-table-template [columns]="documentTableColumns" [data]="categorizedDocumentTableData"
         (onColumnSort)='setColumnSort(constants.documentTypes.CATEGORIZED, $event)'
         (onSelectedRow)='updateSelectedRow(constants.documentTypes.CATEGORIZED, $event)'
@@ -297,7 +297,7 @@
       }
     </div>
     }
-    @if (this.tableParams.totalListItemsCategorized === 0) {
+    @if (this.tableParams.totalListItemsCategorized === 0 && !categorizedDocumentTableData?.data.length) {
     <div>
       <p>No Documents found.</p>
     </div>

@@ -1,19 +1,21 @@
 import { Component, OnInit, inject, ChangeDetectionStrategy, input, output } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { ListConverterPipe } from 'src/app/shared/pipes/list-converter.pipe';import { RouterModule } from '@angular/router';
+import { ListConverterPipe } from 'src/app/shared/pipes/list-converter.pipe';
+import { RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 
 import { Router } from '@angular/router';
 import { ToastService } from 'src/app/services/toast.service';
 import { TableObject, TableColumn } from 'src/app/shared/components/table-template/table-object';
 import { TableComponent } from 'src/app/shared/components/table-template/table.component';
+import { ScanStatusComponent } from 'src/app/shared/components/scan-status/scan-status.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
     selector: 'tbody[app-document-table-rows]',
     templateUrl: './project-notification-document-table-rows.component.html',
     styleUrl: './project-notification-document-table-rows.component.css',
-    imports: [DatePipe, ListConverterPipe, RouterModule, FormsModule],
+    imports: [DatePipe, ListConverterPipe, RouterModule, FormsModule, ScanStatusComponent],
 })
 
 export class PnDocumentTableRowsComponent implements OnInit, TableComponent {
@@ -53,6 +55,9 @@ export class PnDocumentTableRowsComponent implements OnInit, TableComponent {
   }
 
   goToItem(item) {
+    if (item.scanStatus) {
+      return;
+    }
     this.activeLegislationYear = 0;
     // This happens when the api has not done the lookup on the project id
     // And we get just the string back and not the project object

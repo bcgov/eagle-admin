@@ -29,7 +29,7 @@
           type="button" id="button-dl">Download</button>
           <button (click)="selectAction('delete')" ngbDropdownItem [disabled]="!isEnabled('delete')"
           type="button" id="button-d">Delete</button>
-          @if (currentProject() && tableParams.totalListItems < 20) {
+          @if (currentProject() && canUpload()) {
             <a ngbDropdownItem id="button-upl"
               [routerLink]="['/pn', currentProject()!._id, 'project-notification-documents', 'upload']">Upload Document(s)</a>
           }
@@ -37,6 +37,7 @@
       </div>
     </div>
   </h1>
+  <p class="visually-hidden" aria-live="polite">{{ uploads.announcement() }}</p>
   <div class="content-container">
     <div class="table-min-height mt-3">
       @if (!loading() && documentTableData() && documentTableData()!.data.length) {

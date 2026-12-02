@@ -51,11 +51,11 @@ export class ProjectNotificationDetailComponent implements OnInit {
     }
 
     this.loading = true;
-    // Notification documents store the notification id as their project.
+    // Notification documents store the notification's DEMI id as their project, intake uploads included.
     this.documentService.listNative({
       pageSize: 100,
       sort: '-datePosted',
-      filters: sourceFilters(this.projectNotification._id, 'PROJECT-NOTIFICATION')
+      filters: sourceFilters(this.projectNotification.demiId, 'PROJECT-NOTIFICATION')
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: res => {
         this.documents = res.rows.map(legacyDocumentRow);
@@ -74,14 +74,13 @@ export class ProjectNotificationDetailComponent implements OnInit {
   }
 
   publish() {
-    // Documents stay on eagle-api; one with no Eagle record cannot be written.
     this.setPublished('publish', this.notificationProjectService.publish(this.projectNotification.demiId),
-      () => this.documents.filter(item => item._id).map(item => this.documentService.publish(item._id)));
+      () => this.documents.map(item => this.documentService.publish(item.id)));
   }
 
   unPublish() {
     this.setPublished('unpublish', this.notificationProjectService.unpublish(this.projectNotification.demiId),
-      () => this.documents.filter(item => item._id).map(item => this.documentService.unPublish(item._id)));
+      () => this.documents.map(item => this.documentService.unPublish(item.id)));
   }
 
   /**

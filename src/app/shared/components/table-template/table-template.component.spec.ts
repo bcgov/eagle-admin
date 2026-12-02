@@ -172,6 +172,12 @@ describe('TableTemplateComponent headers', () => {
       expect(selectIcon(fixture)).toBe('check_box');
     });
 
+    it('shows a ticked icon when every selectable row is ticked and a row that cannot be selected is not', () => {
+      const fixture = render('+name', [selectColumn, ...columns], [{ checkbox: true }, { checkbox: false, selectable: false }]);
+
+      expect(selectIcon(fixture)).toBe('check_box');
+    });
+
     it('follows the rows, not its last click, once staff untick them by hand', () => {
       const rows = [{ checkbox: false }, { checkbox: false }];
       const fixture = render('+name', [selectColumn, ...columns], rows);

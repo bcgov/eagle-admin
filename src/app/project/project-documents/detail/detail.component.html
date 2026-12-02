@@ -30,9 +30,7 @@
                 <span class="dropdown-item-text small text-muted" id="open-unavailable">Open in a tab needs a published file. Use Download.</span>
               }
               <button ngbDropdownItem (click)="downloadDocument()">Download</button>
-              @if (writeId()) {
-                <button ngbDropdownItem (click)="togglePublish()">{{published() ? 'Unpublish' : 'Publish'}}</button>
-              }
+              <button ngbDropdownItem (click)="togglePublish()">{{published() ? 'Unpublish' : 'Publish'}}</button>
             </div>
           </div>
         </div>

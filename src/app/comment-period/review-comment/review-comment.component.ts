@@ -1,13 +1,13 @@
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Component, OnChanges, SimpleChanges, DestroyRef, input, inject, ChangeDetectionStrategy, signal } from '@angular/core';
+import { Component, OnChanges, SimpleChanges, DestroyRef, input, inject, ChangeDetectionStrategy, computed, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { concat, finalize, of, switchMap } from 'rxjs';
+import { Observable, catchError, concat, finalize, forkJoin, map, of, switchMap } from 'rxjs';
 import { FormGroup, FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ToastService } from 'src/app/services/toast.service';
 import { LegacyCommentPeriod } from 'src/app/comment-periods/comment-period-legacy';
 import { DemiComment, NextPendingComment } from 'src/app/models/demi/comment';
-import { DemiDocument } from 'src/app/models/demi/document';
-import { eagleWriteId } from 'src/app/models/demi/demi-ids';
+import { DemiDocument, DemiUploadStatus } from 'src/app/models/demi/document';
+import { isEagleId } from 'src/app/models/demi/demi-ids';
 import { ReviewComment } from 'src/app/resolvers/comment.resolver';
 import { DocumentService } from 'src/app/services/document.service';
 import { CommentService } from 'src/app/services/comment.service';
@@ -63,6 +63,10 @@ export class ReviewCommentComponent implements OnChanges {
   nextPending = toSignal(toObservable(this.comment).pipe(
     switchMap(comment => concat(of(NO_NEXT_PENDING), this.commentService.getNextPending(comment.periodId, comment)))
   ), { initialValue: NO_NEXT_PENDING });
+  /** Attachments DEMI does not return yet: still in the virus scan, or blocked by it. */
+  unreleased = toSignal(toObservable(this.comment).pipe(switchMap(comment => this.unreleasedOf(comment))), { initialValue: [] });
+  /** Publish and Reject of attachments wait until the scan has settled every attachment. */
+  scanning = computed(() => this.unreleased().some(status => status.scanStatus === 'pending'));
 
   // Save/Next keeps this component and swaps the resolved comment, so set up on every new comment, not once.
   ngOnChanges(changes: SimpleChanges) {
@@ -120,10 +124,7 @@ export class ReviewCommentComponent implements OnChanges {
     } else {
       edits.eaoStatus = 'Pending';
     }
-    // eagle-api publishes attachments by Eagle id; a DEMI-only document is left as it is.
-    const documents = this.commentData.documentsList
-      .filter(document => eagleWriteId(document))
-      .map(document => ({ _id: eagleWriteId(document), eaoStatus: document.eaoStatus }));
+    const documents = this.commentData.documentsList.map(document => ({ id: document.id, eaoStatus: document.eaoStatus }));
     const { nextId } = this.nextPending();
 
     this.commentService.save({ id: this.commentData.id, ...edits }, documents)
@@ -195,11 +196,29 @@ export class ReviewCommentComponent implements OnChanges {
   }
 
   public toggleDocumentPublish(document: DemiDocument, action: string) {
+    if (this.scanning()) {
+      return;
+    }
     if (action === 'Published' && !this.commentReviewForm.get('isRejected').value) {
       document.eaoStatus = 'Published';
     } else if (action === 'Rejected' && !this.commentReviewForm.get('isRejected').value) {
       document.eaoStatus = 'Rejected';
     }
+  }
+
+  // Only intake uploads have a scan state; Eagle ids never went through it.
+  private unreleasedOf(comment: ReviewComment): Observable<DemiUploadStatus[]> {
+    const listed = new Set(comment.documentsList.map(document => document.id));
+    const ids = (comment.documents ?? []).filter(id => !listed.has(id) && !isEagleId(id));
+    if (!ids.length) {
+      return of([]);
+    }
+    // 404: not an intake upload. Any other failure (ApiService logged it) counts as still scanning, so the actions stay off.
+    const unread = (id: string, error: { status?: number }): Observable<DemiUploadStatus | null> => of(error?.status === 404 ? null
+      : { documentId: id, scanStatus: 'pending', scanRejectReason: null, scannedAt: null, createdAt: '' });
+    return forkJoin(ids.map(id => this.api.statusOf(id).pipe(catchError(error => unread(id, error))))).pipe(
+      map(statuses => statuses.filter((status): status is DemiUploadStatus => !!status && status.scanStatus !== 'clean'))
+    );
   }
 
   public register() {

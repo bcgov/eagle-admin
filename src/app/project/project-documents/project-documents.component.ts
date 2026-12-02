@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, DestroyRef, ChangeDetectionStrategy, signal, computed } from '@angular/core';
+import { Component, OnInit, inject, DestroyRef, ChangeDetectionStrategy, ChangeDetectorRef, signal, computed } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, ActivatedRoute } from '@angular/router';
 import { ToastService } from 'src/app/services/toast.service';
@@ -8,7 +8,7 @@ import { finalize, switchMap } from 'rxjs/operators';
 import { DateTime } from 'luxon';
 import { ConfirmComponent } from 'src/app/confirm/confirm.component';
 import { SearchTerms } from 'src/app/models/search';
-import { DocumentService } from 'src/app/services/document.service';
+import { DocumentService, documentFetchUrl } from 'src/app/services/document.service';
 import { ConfigService } from 'src/app/services/config.service';
 import { StorageService } from 'src/app/services/storage.service';
 import { TableDocumentParamsObject } from 'src/app/shared/components/table-template/table-document-params-object';
@@ -16,11 +16,10 @@ import { TableObject, TableColumn } from 'src/app/shared/components/table-templa
 import { TableParamsObject } from 'src/app/shared/components/table-template/table-params-object';
 import { Constants } from 'src/app/shared/utils/constants';
 import { TableDocumentTemplateUtils } from 'src/app/shared/utils/table-document-template-utils';
-import { encodeParams, encodeString, filterCompareWith } from 'src/app/shared/utils/utils';
+import { encodeParams, filterCompareWith } from 'src/app/shared/utils/utils';
 import { DocumentTableRowsComponent } from './project-document-table-rows/project-document-table-rows.component';
-import { Document } from 'src/app/models/document';
 import { DemiDocument, DemiDocumentFilters, DemiDocumentListParams } from 'src/app/models/demi/document';
-import { eagleWriteId } from 'src/app/models/demi/demi-ids';
+import { DemiList } from 'src/app/models/demi/demi-list';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { TableTemplateComponent } from 'src/app/shared/components/table-template/table-template.component';
@@ -30,6 +29,7 @@ import { NgSelectModule } from '@ng-select/ng-select';
 import { nextSortBy } from 'src/app/shared/utils/table-template-utils';
 import { listYear } from 'src/app/projects/add-edit-project/edit-tabs';
 import { nativeDocumentSort } from './document-edit/legacy-document-row';
+import { UploadRows } from 'src/app/shared/utils/upload-rows';
 
 
 class DocumentFilterObject {
@@ -71,6 +71,9 @@ export class ProjectDocumentsComponent implements OnInit {
   private tableDocumentTemplateUtils = inject(TableDocumentTemplateUtils);
   private logger = inject(LoggingService);
   private loadingState = inject(LoadingStateService);
+  private changeDetector = inject(ChangeDetectorRef);
+
+  public readonly uploads = new UploadRows('PROJECT');
 
   // Must do this to expose the constants to the template,
   public readonly constants = Constants;
@@ -236,11 +239,37 @@ export class ProjectDocumentsComponent implements OnInit {
             );
           })
         )
-        .subscribe(res => {
-          this.tableParams.totalListItemsCategorized = res.total ?? 0;
-          this.categorizedDocs = res.rows;
-          this.setRowData();
+        .subscribe(res => this.showList(res));
+
+    const projectId = this.storageService.currentProjectData?.demiId;
+    if (projectId) {
+      this.uploads.watch(
+        this.documentService.watchUploads(projectId),
+        () => this.documentService.listNative(this.listParams(), { fresh: true })
+      )
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe(list => {
+          if (list) {
+            this.showList(list, true);
+          } else {
+            this.setRowData(true);
+          }
+          this.changeDetector.markForCheck();
         });
+    }
+  }
+
+  private showList(res: DemiList<DemiDocument>, keepChecks = false) {
+    this.tableParams.totalListItemsCategorized = res.total ?? 0;
+    this.categorizedDocs = res.rows;
+    this.setRowData(keepChecks);
+  }
+
+  /** Upload rows show on page 1 of the plain list only, not under a keyword or a filter. */
+  private showsUploads(): boolean {
+    return (this.tableParams.currentPageCategorized || 1) === 1
+      && !this.tableParams.keywords
+      && Object.keys(this.filterForAPI).length === 0;
   }
 
   /** Native list query for the current URL state. Documents carry the DEMI project id, not the Eagle one. */
@@ -292,14 +321,14 @@ export class ProjectDocumentsComponent implements OnInit {
               someSelected = true;
             }
           });
-          this.categorizedDocumentTableData.data.map(item => {
+          this.categorizedDocumentTableData.data.filter(item => item.selectable !== false).forEach(item => {
             item.checkbox = !someSelected;
           });
         }
 
         this.selectedCount.total = someSelected
           ? 0
-          : this.categorizedDocumentTableData.data.length;
+          : this.categorizedDocumentTableData.data.filter(item => item.selectable !== false).length;
 
         this.setPublishUnpublish();
         break;
@@ -365,8 +394,8 @@ export class ProjectDocumentsComponent implements OnInit {
 
         if (this.categorizedDocumentTableData) {
           this.categorizedDocumentTableData.data.map(item => {
-            if (item.checkbox && !item.isPublished && eagleWriteId(item)) {
-              observables.push(this.documentService.publish(eagleWriteId(item)));
+            if (item.checkbox && !item.isPublished) {
+              observables.push(this.documentService.publish(item.id));
             }
           });
         }
@@ -408,8 +437,8 @@ export class ProjectDocumentsComponent implements OnInit {
 
         if (this.categorizedDocumentTableData) {
           this.categorizedDocumentTableData.data.map(item => {
-            if (item.checkbox && item.isPublished && eagleWriteId(item)) {
-              observables.push(this.documentService.unPublish(eagleWriteId(item)));
+            if (item.checkbox && item.isPublished) {
+              observables.push(this.documentService.unPublish(item.id));
             }
           });
         }
@@ -451,8 +480,8 @@ export class ProjectDocumentsComponent implements OnInit {
 
         if (this.categorizedDocumentTableData) {
           this.categorizedDocumentTableData.data.map(item => {
-            if (item.checkbox === true && eagleWriteId(item)) {
-              itemsToDelete.push(firstValueFrom(this.documentService.delete({ _id: eagleWriteId(item) } as Document)));
+            if (item.checkbox === true) {
+              itemsToDelete.push(firstValueFrom(this.documentService.delete(item.id)));
             }
           });
         }
@@ -500,48 +529,48 @@ export class ProjectDocumentsComponent implements OnInit {
     ]);
   }
 
-  setRowData() {
-    if (!this.categorizedDocs || this.categorizedDocs.length === 0) {
+  /** `keepChecks` keeps the checked rows when only the upload rows changed. */
+  setRowData(keepChecks = false) {
+    const docs = this.categorizedDocs ?? [];
+    const uploadRows = this.showsUploads() ? this.uploads.rowsBeside(docs.map(document => document.id)) : [];
+    if (docs.length === 0 && uploadRows.length === 0) {
       this.categorizedDocumentTableData = null;
       return;
     }
-    if (this.categorizedDocs && this.categorizedDocs.length > 0) {
-      const documentList: any[] = [];
+    const checked = new Set(keepChecks
+      ? this.categorizedDocumentTableData?.data.filter(row => row.checkbox).map(row => row.id)
+      : []);
+    const documentList = [...uploadRows, ...docs.map(document => ({
+      checkbox: checked.has(document.id),
+      id: document.id,
+      eagleId: document.eagleId,
+      projectEagleId: document.projectEagleId || this.currentProject._id,
+      displayName: document.displayName,
+      documentFileName: document.documentFileName,
+      datePosted: document.datePosted,
+      status: document.isPublished ? 'Published' : 'Not Published',
+      isPublished: document.isPublished,
+      type: document.type,
+      milestone: document.milestone,
+      legislation: document.legislation,
+      isFeatured: document.isFeatured
+    }))];
 
-      this.categorizedDocs.forEach(document => {
-        documentList.push({
-          id: document.id,
-          eagleId: document.eagleId,
-          projectEagleId: document.projectEagleId || this.currentProject._id,
-          displayName: document.displayName,
-          documentFileName: document.documentFileName,
-          datePosted: document.datePosted,
-          status: document.isPublished ? 'Published' : 'Not Published',
-          isPublished: document.isPublished,
-          type: document.type,
-          milestone: document.milestone,
-          legislation: document.legislation,
-          isFeatured: document.isFeatured
-        });
-      });
+    const categorizedTableParams: TableParamsObject = new TableParamsObject(
+      this.tableParams.pageSizeCategorized,
+      this.tableParams.currentPageCategorized,
+      this.tableParams.totalListItemsCategorized,
+      this.tableParams.sortByCategorized,
+      this.tableParams.keywords,
+      this.tableParams.filter
+    );
 
-      const categorizedTableParams: TableParamsObject = new TableParamsObject(
-        this.tableParams.pageSizeCategorized,
-        this.tableParams.currentPageCategorized,
-        this.tableParams.totalListItemsCategorized,
-        this.tableParams.sortByCategorized,
-        this.tableParams.keywords,
-        this.tableParams.filter
-      );
-
-      this.categorizedDocumentTableData = new TableObject(
-        DocumentTableRowsComponent,
-        documentList,
-        categorizedTableParams,
-        this.activeLegislationYear,
-      );
-    }
-
+    this.categorizedDocumentTableData = new TableObject(
+      DocumentTableRowsComponent,
+      documentList,
+      categorizedTableParams,
+      this.activeLegislationYear,
+    );
   }
 
   setColumnSort(docType, column) {
@@ -577,8 +606,7 @@ export class ProjectDocumentsComponent implements OnInit {
     this.canUnpublish = false;
 
     for (const document of this.categorizedDocumentTableData.data) {
-      // A row with no Eagle id cannot be written through eagle-api.
-      if (document.checkbox && eagleWriteId(document)) {
+      if (document.checkbox) {
         if (document.isPublished) {
           this.canUnpublish = true;
         } else {
@@ -763,13 +791,7 @@ export class ProjectDocumentsComponent implements OnInit {
     selBox.style.left = '0';
     selBox.style.top = '0';
     selBox.style.opacity = '0';
-    const safeName = encodeString(
-      item.documentFileName,
-      true
-    );
-    selBox.value =
-      window.location.origin +
-      `/api/document/${item.eagleId || item.id}/fetch/${safeName}`;
+    selBox.value = window.location.origin + documentFetchUrl(item);
     document.body.appendChild(selBox);
     selBox.focus();
     selBox.select();

@@ -21,8 +21,13 @@
         <small class="image-name">{{name(doc)}}</small>
       </div>
       <div class="image-fields">
-        @let status = statusOf(doc);
-        @if (status === 'notPublic') {
+        @let status = statusOf(row);
+        @if (status === 'scanning') {
+        <p class="form-text mt-0" [id]="id(i, 'Status')">
+          <span class="badge bg-secondary me-1">Scanning</span>
+          In the virus scan. You can save a draft now; publish once the scan clears it, usually within 10 minutes.
+        </p>
+        } @else if (status === 'notPublic') {
         <p class="form-text text-danger mt-0" [id]="id(i, 'Status')">
           <span class="badge bg-secondary me-1">Not public</span>
           Publish it in the project's Documents before this Update goes live, or remove it.
@@ -100,6 +105,17 @@
   </div>
   }
 
+  @if (blocked().length) {
+  <div class="alert alert-danger" role="status">
+    <p class="mb-1">The virus scan blocked these images. They were taken off this Update. Upload a clean copy instead.</p>
+    <ul class="mb-0">
+      @for (item of blocked(); track $index) {
+      <li><strong>{{item.name}}</strong>: Blocked by the virus scan: {{item.reason}}</li>
+      }
+    </ul>
+  </div>
+  }
+
   @if (rows().length) {
   <small [id]="idPrefix() + 'RemoveHelp'" class="form-text d-block mb-2">Remove takes an image off this Update. The file stays in the project.</small>
   }
@@ -122,7 +138,10 @@
     </div>
   </div>
   } @else {
-  <p class="form-text">Select a project to add {{multiple() ? 'photos' : 'an image'}}.</p>
+  <p class="form-text" [class.text-danger]="!choicesLoading() && choicesFailed()">{{choicesLoading()
+    ? 'Loading the project.'
+    : choicesFailed() ? 'Could not load the project. Reload the page to try again.'
+    : 'Select a project to add ' + (multiple() ? 'photos' : 'an image') + '.'}}</p>
   }
   }
 

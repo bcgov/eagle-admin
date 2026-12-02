@@ -124,7 +124,7 @@ export class TableTemplateComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   public get allSelected(): boolean {
-    const rows = this.data().data;
+    const rows = this.data().data?.filter(item => item.selectable !== false);
     return !!rows?.length && rows.every(item => item.checkbox === true);
   }
 

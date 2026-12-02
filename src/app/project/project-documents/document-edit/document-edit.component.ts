@@ -12,9 +12,19 @@ import { StorageService } from 'src/app/services/storage.service';
 import { convertJSDateToNGBDate, convertFormGroupNGBDateToJSDate } from 'src/app/shared/utils/utils';
 import { LoggingService } from 'src/app/services/logging.service';
 import { List } from 'src/app/models/demi/list';
-import { eagleWriteId } from 'src/app/models/demi/demi-ids';
+import { isEagleId } from 'src/app/models/demi/demi-ids';
+import { DemiDocumentChanges } from 'src/app/models/demi/document';
 import { eagleWriteProjectId } from 'src/app/models/demi/document-write';
 import { legacyDocumentRow } from './legacy-document-row';
+
+/** Edited fields in Eagle names, which the form and eagle-api use. */
+type EditedFields = Record<string, any>;
+
+const TEXT_FIELDS = ['documentFileName', 'displayName', 'description', 'datePosted'] as const;
+/** Eagle List field and the DEMI id field beside its label. */
+const LIST_FIELDS = [
+  ['type', 'typeId'], ['milestone', 'milestoneId'], ['documentAuthorType', 'documentAuthorTypeId'], ['projectPhase', 'projectPhaseId']
+] as const;
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -80,8 +90,6 @@ export class DocumentEditComponent implements OnInit {
   public docNameInvalid = false;
   public dateInvalid = false;
   public legislationYear = '1996';
-  /** Set when a selected row has no Eagle record: eagle-api cannot write it, so saving is hidden. */
-  public readOnlyReason: string = null;
 
   ngOnInit() {
     this.documents = (this.storageService.state.selectedDocs ?? []).map(legacyDocumentRow);
@@ -91,9 +99,6 @@ export class DocumentEditComponent implements OnInit {
     if (!this.documents || this.documents.length === 0) {
       this.router.navigate(['p', this.currentProject._id, 'project-documents']);
     } else {
-      if (this.documents.some(doc => !eagleWriteId(doc))) {
-        this.readOnlyReason = 'A selected document exists only in DEMI and has no Eagle record, so it cannot be edited here.';
-      }
       this.legislationYear = this.documents[0].legislation ? this.documents[0].legislation.toString() : this.legislationYear;
       this.buildForm();
       this.configService.ensureListsLoaded();
@@ -188,20 +193,63 @@ export class DocumentEditComponent implements OnInit {
     }
   }
 
-  applyChangesIfAny(formData: FormData, fieldName: string, formValue: string | NgbDate, docValue, isDate = false): void {
-    const value = this.multiEditGetUpdatedValue(formValue, docValue, isDate);
-    if (value) {
-      formData.append(fieldName, value);
+  /** Single edit sends the form's List and date values even when empty; multi edit sends only set ones. */
+  private editedFields(doc): EditedFields {
+    const form = this.myForm.value;
+    if (!this.multiEdit) {
+      return {
+        documentFileName: doc.documentFileName || undefined,
+        description: form.description || undefined,
+        displayName: form.displayName || undefined,
+        milestone: form.labelsel,
+        datePosted: DateTime.fromJSDate(convertFormGroupNGBDateToJSDate(this.myForm.get('datePosted').value)).toUTC().toISO(),
+        type: form.doctypesel,
+        documentAuthorType: form.authorsel,
+        projectPhase: form.projectphasesel
+      };
     }
+    const fields: EditedFields = {
+      documentFileName: this.multiEditGetUpdatedValue(null, doc.documentFileName),
+      displayName: this.multiEditGetUpdatedValue(null, doc.displayName),
+      description: this.multiEditGetUpdatedValue(null, doc.description),
+      type: this.multiEditGetUpdatedValue(form.doctypesel, doc.type),
+      documentAuthorType: this.multiEditGetUpdatedValue(form.authorsel, doc.documentAuthorType),
+      milestone: this.multiEditGetUpdatedValue(form.labelsel, doc.milestone),
+      projectPhase: this.multiEditGetUpdatedValue(form.projectphasesel, doc.projectPhase),
+      datePosted: this.multiEditGetUpdatedValue(form.datePosted, doc.datePosted, true)
+    };
+    Object.keys(fields).forEach(key => { if (!fields[key]) { delete fields[key]; } });
+    return fields;
+  }
+
+  private eagleFormData(doc, fields: EditedFields, labels: List[]): FormData {
+    const formData = new FormData();
+    formData.append('project', eagleWriteProjectId(doc) || this.currentProject._id);
+    formData.append('documentSource', 'PROJECT');
+    Object.entries(fields).forEach(([key, value]) => { if (value !== undefined) { formData.append(key, value); } });
+    formData.append('labels', JSON.stringify(labels));
+    formData.append('legislation', this.legislationYear);
+    return formData;
+  }
+
+  /**
+   * The same edit under DEMI names. `project`, `documentSource` and `labels` stay out: eagle-api's PUT never stored
+   * them, and DEMI refuses `project` and `labels`. DEMI keeps each List label beside its id and does not refresh it.
+   */
+  private demiChanges(fields: EditedFields): DemiDocumentChanges {
+    const changes: DemiDocumentChanges = { legislation: Number(this.legislationYear) };
+    TEXT_FIELDS.filter(key => fields[key]).forEach(key => { changes[key] = fields[key]; });
+    LIST_FIELDS.filter(([label]) => fields[label]).forEach(([label, idKey]) => {
+      changes[idKey] = fields[label];
+      changes[label] = this.lists().find(item => item.id === fields[label])?.name ?? fields[label];
+    });
+    return changes;
   }
 
   save() {
-    if (this.readOnlyReason) { return; }
     this.loading = true;
 
-    // Save all the elements to all the documents.
     this.logger.debug('saving documents', 'DocumentEditComponent', this.myForm.value);
-    // go through and upload one at a time.
     const observables = [];
 
     const theLabels = this.allLabels().filter(label => {
@@ -209,35 +257,11 @@ export class DocumentEditComponent implements OnInit {
     });
 
     this.documents.map(doc => {
-      const formData = new FormData();
-      formData.append('project', eagleWriteProjectId(doc) || this.currentProject._id);
-      formData.append('documentSource', 'PROJECT');
-
-      if (!this.multiEdit) {
-        if (doc.documentFileName) { formData.append('documentFileName', doc.documentFileName); }
-        if (this.myForm.value.description) { formData.append('description', this.myForm.value.description); }
-        if (this.myForm.value.displayName) { formData.append('displayName', this.myForm.value.displayName); }
-
-        formData.append('milestone', this.myForm.value.labelsel);
-        formData.append('datePosted', DateTime.fromJSDate(convertFormGroupNGBDateToJSDate(this.myForm.get('datePosted').value)).toUTC().toISO());
-        formData.append('type', this.myForm.value.doctypesel);
-        formData.append('documentAuthorType', this.myForm.value.authorsel);
-        formData.append('projectPhase', this.myForm.value.projectphasesel);
-      } else {
-        this.applyChangesIfAny(formData, 'documentFileName', null, doc.documentFileName);
-        this.applyChangesIfAny(formData, 'displayName', null, doc.displayName);
-        this.applyChangesIfAny(formData, 'description', null, doc.description);
-        this.applyChangesIfAny(formData, 'type', this.myForm.value.doctypesel, doc.type);
-        this.applyChangesIfAny(formData, 'documentAuthorType', this.myForm.value.authorsel, doc.documentAuthorType);
-        this.applyChangesIfAny(formData, 'milestone', this.myForm.value.labelsel, doc.milestone);
-        this.applyChangesIfAny(formData, 'projectPhase', this.myForm.value.projectphasesel, doc.projectPhase);
-        this.applyChangesIfAny(formData, 'datePosted', this.myForm.value.datePosted, doc.datePosted, true);
-      }
-
-      // TODO
-      formData.append('labels', JSON.stringify(theLabels));
-      formData.append('legislation', this.legislationYear);
-      observables.push(this.documentService.update(formData, eagleWriteId(doc)));
+      const fields = this.editedFields(doc);
+      // The service sends an Eagle id to eagle-api and any other id to DEMI.
+      observables.push(isEagleId(doc.id)
+        ? this.documentService.update(this.eagleFormData(doc, fields, theLabels), doc.id)
+        : this.documentService.update(this.demiChanges(fields), doc.id));
     });
 
     // multiEdit stays set: clearing it here shows extra fields after saving and can null document names.
@@ -273,11 +297,10 @@ export class DocumentEditComponent implements OnInit {
   }
 
   public togglePublish() {
-    if (this.readOnlyReason) { return; }
     this.isPublished = !this.isPublished;
     const observables = this.documents.map(doc => this.isPublished
-      ? this.documentService.publish(eagleWriteId(doc))
-      : this.documentService.unPublish(eagleWriteId(doc)));
+      ? this.documentService.publish(doc.id)
+      : this.documentService.unPublish(doc.id));
     forkJoin(observables)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(

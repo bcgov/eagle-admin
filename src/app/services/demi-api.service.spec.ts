@@ -49,6 +49,14 @@ describe('DemiApiService', () => {
       req.flush([]);
     });
 
+    it('asks past the HTTP cache only for a fresh list', () => {
+      service.list('documents', {}, { fresh: true }).subscribe();
+      service.list('projects').subscribe();
+
+      expect(http.expectOne('/demi/api/documents').request.headers.get('cache-control')).toBe('no-cache');
+      expect(http.expectOne('/demi/api/projects').request.headers.has('cache-control')).toBeFalse();
+    });
+
     it('sends ids as one comma-separated value', () => {
       service.list('users', { ids: ['a', 'b'] }).subscribe();
 

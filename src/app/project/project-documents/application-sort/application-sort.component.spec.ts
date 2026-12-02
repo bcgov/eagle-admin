@@ -9,7 +9,6 @@ import { ConfigService } from 'src/app/services/config.service';
 import { KeycloakService } from 'src/app/services/keycloak.service';
 import { LoggingService } from 'src/app/services/logging.service';
 import { StorageService } from 'src/app/services/storage.service';
-import { ToastService } from 'src/app/services/toast.service';
 import { TableTemplateUtils } from 'src/app/shared/utils/table-template-utils';
 
 const LISTS = [
@@ -20,9 +19,13 @@ const LISTS = [
   { id: 'app18', type: 'projectPhase', name: 'Application Development & Review', legislation: 2018 }
 ];
 
+const EAGLE_ID = '5886936ba4acd4014b81ef3d';
+const EAGLE_ID_2 = '5886936ba4acd4014b81ef3e';
+const DEMI_ID = '3f2a9c1e-7b4d-4c1a-9e2f-0a1b2c3d4e5f';
+
 // Mirrored DEMI row: `id` and `eagleId` are the Eagle id, `projectId` the DEMI project id.
 const ROW = {
-  id: 'doc-eagle-1', eagleId: 'doc-eagle-1', projectId: 'demi-p1', projectEagleId: 'eagle-p1',
+  id: EAGLE_ID, eagleId: EAGLE_ID, projectId: 'demi-p1', projectEagleId: 'eagle-p1',
   displayName: 'Application.pdf', typeId: 'type18', milestoneId: 'mile18', isPublished: false, sortOrder: 3
 };
 
@@ -90,57 +93,51 @@ describe('DocumentApplicationSortComponent', () => {
     expect(documentsRequest().request.params.get('q')).toBe('memo');
   });
 
-  it('shows rows under their Eagle id with the publish status and total', () => {
+  it('shows rows with the publish status and total', () => {
     const component = init({});
 
     documentsRequest().flush([ROW], { headers: { 'x-total-count': '12' } });
 
-    expect(component.documents[0]._id).toBe('doc-eagle-1');
     expect(component.documents[0].status).toBe('Not Published');
     expect(component.tableParams.totalListItems).toBe(12);
   });
 
-  it('keeps a sort order edited on an earlier page', () => {
+  it('keeps a sort order edited on an earlier page, for a row DEMI created', () => {
     const component = init({});
     documentsRequest().flush([]);
-    storage.state.editedDocs = [{ _id: 'doc-eagle-1', sortOrder: 1 }];
+    storage.state.editedDocs = [{ id: DEMI_ID, sortOrder: 1 }];
 
     component.getPaginatedDocs(2);
     const req = documentsRequest();
     expect(req.request.params.get('page')).toBe('2');
-    req.flush([ROW]);
+    req.flush([{ ...ROW, id: DEMI_ID, sourceSystem: 'demi' }]);
 
     expect(component.documents[0].sortOrder).toBe(1);
   });
 
   describe('save', () => {
-    let warning: jasmine.Spy;
-
     function save(editedDocs: any[]) {
       const component = init({});
       documentsRequest().flush([]);
       storage.state.editedDocs = editedDocs;
-      warning = spyOn(TestBed.inject(ToastService), 'warning');
       spyOn(TestBed.inject(Router), 'navigate');
       component.onSave();
     }
 
-    it('names the documents it skips because they have no Eagle id', () => {
-      save([
-        { _id: 'doc-eagle-1', sortOrder: 1, displayName: 'Application.pdf' },
-        { _id: null, id: 'uuid-1', sortOrder: 2, displayName: 'New.pdf' },
-        { _id: null, id: 'uuid-2', sortOrder: 3, displayName: '' }
-      ]);
+    // http.verify() in afterEach fails on any other request, such as one to `document/<eagleId>`.
+    it('sorts a DEMI row with an Eagle copy on DEMI by its DEMI id', () => {
+      save([{ id: DEMI_ID, eagleId: EAGLE_ID, sortOrder: 2 }]);
 
-      expect(http.expectOne('/api/document/doc-eagle-1').request.method).toBe('PUT');
-      expect(warning).toHaveBeenCalledOnceWith('Sort order not saved for 2 document(s) not in Eagle yet: New.pdf, uuid-2');
+      const req = http.expectOne(`/demi/api/documents/${DEMI_ID}`);
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ sortOrder: 2 });
     });
 
-    it('warns about nothing when every document has an Eagle id', () => {
-      save([{ _id: 'doc-eagle-1', sortOrder: 1, displayName: 'Application.pdf' }]);
+    it('sends each Eagle row its own sort order as FormData to eagle-api', () => {
+      save([{ id: EAGLE_ID, sortOrder: 1 }, { id: EAGLE_ID_2, sortOrder: 2 }]);
 
-      http.expectOne('/api/document/doc-eagle-1');
-      expect(warning).not.toHaveBeenCalled();
+      expect((http.expectOne(`/api/document/${EAGLE_ID}`).request.body as FormData).get('sortOrder')).toBe('1');
+      expect((http.expectOne(`/api/document/${EAGLE_ID_2}`).request.body as FormData).get('sortOrder')).toBe('2');
     });
   });
 });

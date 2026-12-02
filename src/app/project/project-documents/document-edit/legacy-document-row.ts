@@ -22,8 +22,8 @@ export function legacyDocumentRow(row: any): any {
 }
 
 /**
- * Whether a mapped row may be linked, published or deleted on a screen for `documentSource` documents.
- * Those writes go to eagle-api by Eagle id, and `GET /documents` also returns other sources, such as comment attachments.
+ * Whether a mapped row may be linked to a comment period on a screen for `documentSource` documents.
+ * Comment periods store Eagle ids, and `GET /documents` also returns other sources, such as comment attachments.
  */
 export function isSelectableDocument(row: { _id?: string | null; documentSource?: string }, documentSource: string): boolean {
   return !!row._id && row.documentSource === documentSource;

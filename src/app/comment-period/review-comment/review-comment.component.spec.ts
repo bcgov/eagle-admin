@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 
 import { ReviewCommentComponent } from './review-comment.component';
 import { ReviewComment } from 'src/app/resolvers/comment.resolver';
@@ -11,7 +11,7 @@ import { DocumentService } from 'src/app/services/document.service';
 import { KeycloakService } from 'src/app/services/keycloak.service';
 import { LoggingService } from 'src/app/services/logging.service';
 import { ToastService } from 'src/app/services/toast.service';
-import { DemiDocument } from 'src/app/models/demi/document';
+import { DemiDocument, DemiUploadStatus } from 'src/app/models/demi/document';
 
 const COMMENT_ID = '3f6c2b1e-8d4a-4e7b-9c2f-5a1d0e9b7c63';
 const COMMENT_EAGLE_ID = '59a0593a6356080019383e16';
@@ -35,7 +35,7 @@ describe('ReviewCommentComponent', () => {
   let documents: jasmine.SpyObj<DocumentService>;
   let toast: jasmine.SpyObj<ToastService>;
 
-  function create(comment: ReviewComment) {
+  function create(comment: ReviewComment, scan: Observable<DemiUploadStatus | null> = of(null)) {
     TestBed.configureTestingModule({
       imports: [ReviewCommentComponent],
       providers: [
@@ -47,11 +47,12 @@ describe('ReviewCommentComponent', () => {
         { provide: KeycloakService, useValue: { keycloakEnabled: true } },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'warn', 'info', 'debug']) },
         { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['error', 'success']) },
-        { provide: DocumentService, useValue: jasmine.createSpyObj('DocumentService', ['publish', 'unPublish', 'downloadNative']) }
+        { provide: DocumentService, useValue: jasmine.createSpyObj('DocumentService', ['publish', 'unPublish', 'downloadNative', 'statusOf']) }
       ]
     });
     http = TestBed.inject(HttpTestingController);
     documents = TestBed.inject(DocumentService) as jasmine.SpyObj<DocumentService>;
+    documents.statusOf.and.returnValue(scan);
     toast = TestBed.inject(ToastService) as jasmine.SpyObj<ToastService>;
     fixture = TestBed.createComponent(ReviewCommentComponent);
     fixture.componentRef.setInput('project', { _id: null, name: 'Test' });
@@ -73,6 +74,15 @@ describe('ReviewCommentComponent', () => {
   function saveNextButton(): HTMLButtonElement | undefined {
     return Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('button'))
       .find(button => button.textContent.includes('Save/Next'));
+  }
+
+  function scanState(documentId: string, scanStatus: DemiUploadStatus['scanStatus'], scanRejectReason: string | null = null): DemiUploadStatus {
+    return { documentId, scanStatus, scanRejectReason, scannedAt: null, createdAt: '2026-11-27T00:00:00.000Z' };
+  }
+
+  function attachmentButton(label: 'Publish' | 'Reject'): HTMLAnchorElement {
+    return Array.from<HTMLAnchorElement>(fixture.nativeElement.querySelectorAll('.doc-list a'))
+      .find(link => link.textContent.trim() === label);
   }
 
   afterEach(() => http.verify());
@@ -130,17 +140,71 @@ describe('ReviewCommentComponent', () => {
     expect(http.expectOne(`/demi/api/comments/${COMMENT_ID}`).request.body.eaoStatus).toBe('Pending');
   });
 
-  it('publishes attachments by their Eagle id', () => {
-    const attachment = { id: 'demi-doc', eagleId: '5a0000000000000000000001', eaoStatus: 'Published' } as DemiDocument;
-    create(reviewComment({ documents: [attachment.eagleId], documentsList: [attachment] }));
+  it('publishes and rejects attachments by their DEMI id, not a minted Eagle id', () => {
+    const shown = { id: 'demi-doc', eagleId: '5a0000000000000000000001', eaoStatus: 'Published' } as DemiDocument;
+    const hidden = { id: 'demi-doc-2', eagleId: '5a0000000000000000000002', eaoStatus: 'Rejected' } as DemiDocument;
+    create(reviewComment({ documents: [shown.id, hidden.id], documentsList: [shown, hidden] }));
     answerNextPending(1);
     spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     documents.publish.and.returnValue(of(null));
+    documents.unPublish.and.returnValue(of(null));
 
     fixture.componentInstance.onSubmit('exit');
     http.expectOne(`/demi/api/comments/${COMMENT_ID}`).flush(reviewComment());
 
-    expect(documents.publish).toHaveBeenCalledWith('5a0000000000000000000001');
+    expect(documents.publish).toHaveBeenCalledOnceWith('demi-doc');
+    expect(documents.unPublish).toHaveBeenCalledOnceWith('demi-doc-2', 'Comment attachment rejected');
+  });
+
+  it('shows an attachment still in the virus scan and turns attachment Publish and Reject off', () => {
+    const listed = { id: 'demi-doc', eaoStatus: 'Pending' } as DemiDocument;
+    create(reviewComment({ documents: [listed.id, 'intake-1'], documentsList: [listed] }), of(scanState('intake-1', 'pending')));
+    answerNextPending(1);
+
+    attachmentButton('Publish').click();
+    attachmentButton('Reject').click();
+
+    expect(documents.statusOf).toHaveBeenCalledOnceWith('intake-1');
+    expect(fixture.nativeElement.textContent).toContain('Scanning');
+    expect(attachmentButton('Publish').getAttribute('aria-disabled')).toBe('true');
+    expect(fixture.componentInstance.commentData.documentsList[0].eaoStatus).toBe('Pending');
+  });
+
+  it('shows why the scan blocked an attachment and leaves Publish on for the others', () => {
+    const listed = { id: 'demi-doc', eaoStatus: 'Pending' } as DemiDocument;
+    create(reviewComment({ documents: [listed.id, 'intake-1'], documentsList: [listed] }), of(scanState('intake-1', 'rejected', 'malware')));
+    answerNextPending(1);
+
+    attachmentButton('Publish').click();
+
+    expect(fixture.nativeElement.textContent).toContain('Blocked by the virus scan: malware');
+    expect(fixture.componentInstance.commentData.documentsList[0].eaoStatus).toBe('Published');
+  });
+
+  it('keeps attachment Publish off when a scan state cannot be read', () => {
+    const listed = { id: 'demi-doc', eaoStatus: 'Pending' } as DemiDocument;
+    create(reviewComment({ documents: [listed.id, 'intake-1'], documentsList: [listed] }),
+      throwError(() => Object.assign(new Error('500 - Server error'), { status: 500 })));
+    answerNextPending(1);
+
+    expect(attachmentButton('Publish').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('leaves attachment Publish on for an id DEMI has no scan state for', () => {
+    const listed = { id: 'demi-doc', eaoStatus: 'Pending' } as DemiDocument;
+    create(reviewComment({ documents: [listed.id, 'intake-1'], documentsList: [listed] }),
+      throwError(() => Object.assign(new Error('404 - Not Found'), { status: 404 })));
+    answerNextPending(1);
+
+    expect(attachmentButton('Publish').getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('lists no scan row for an attachment the scan cleared after the comment loaded', () => {
+    const listed = { id: 'demi-doc', eaoStatus: 'Pending' } as DemiDocument;
+    create(reviewComment({ documents: [listed.id, 'intake-1'], documentsList: [listed] }), of(scanState('intake-1', 'clean')));
+    answerNextPending(1);
+
+    expect(fixture.nativeElement.textContent).not.toContain('Blocked by the virus scan');
   });
 
   it('shows and saves the next comment when Save/Next swaps the resolved comment', () => {

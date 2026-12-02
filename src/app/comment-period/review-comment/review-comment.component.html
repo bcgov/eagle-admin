@@ -124,10 +124,14 @@
                               </span>
                               <span class="cell actions">
                                 <a class="btn btn-light" [class.active]="document.eaoStatus === 'Published'" role="button"
+                                  [class.disabled]="scanning()" [attr.aria-disabled]="scanning() || null"
+                                  [attr.aria-describedby]="scanning() ? 'attachmentsScanning' : null"
                                   title="Publish this document" (click)="toggleDocumentPublish(document, 'Published')">
                                   Publish
                                 </a>
                                 <a class="btn btn-light" [class.active]="document.eaoStatus === 'Rejected'" role="button"
+                                  [class.disabled]="scanning()" [attr.aria-disabled]="scanning() || null"
+                                  [attr.aria-describedby]="scanning() ? 'attachmentsScanning' : null"
                                   title="Reject this document" (click)="toggleDocumentPublish(document, 'Rejected')">
                                   Reject
                                 </a>
@@ -137,7 +141,26 @@
                         </ul>
                       </div>
                     }
-                    @if (commentData.documentsList?.length === 0) {
+                    @if (unreleased().length) {
+                      <ul class="doc-list mb-3">
+                        @for (status of unreleased(); track status.documentId) {
+                          <li>
+                            <span class="cell icon">
+                              <i class="material-icons">insert_drive_file</i>
+                            </span>
+                            <span class="cell name">
+                              <span class="cell__txt-content">{{status.scanStatus === 'pending'
+                                ? 'Scanning'
+                                : 'Blocked by the virus scan: ' + (status.scanRejectReason || 'no reason given')}}</span>
+                            </span>
+                          </li>
+                        }
+                      </ul>
+                    }
+                    @if (scanning()) {
+                      <p id="attachmentsScanning" role="status">Publish and Reject of attachments are off until the virus scan clears every attachment. Reload the page to check again.</p>
+                    }
+                    @if (commentData.documentsList?.length === 0 && !unreleased().length) {
                       <div>
                         <p>This comment has no associated documents.</p>
                       </div>

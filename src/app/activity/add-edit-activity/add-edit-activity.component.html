@@ -184,13 +184,13 @@
     <app-update-image-field idPrefix="featuredImage" heading="Featured image"
       [help]="'One image for the top of the Update. JPG, PNG, WebP or GIF, up to ' + imageMaxMb + ' MB.'"
       [max]="1" [rows]="featuredRows" [docs]="imageDocs()" [srcs]="imageSrcs()" [choices]="imageDocuments"
-      [choicesLoading]="documentsLoading" [choicesFailed]="documentsFailed" [projectId]="projectIsSelected ? myForm.get('project')!.value : null"
-      (added)="addFeaturedImage($event)" (removed)="removeFeaturedImage()"></app-update-image-field>
+      [choicesLoading]="documentsLoading" [choicesFailed]="documentsFailed" [projectId]="projectIsSelected ? imageParent() : null"
+      (added)="addFeaturedImage($event)" (removed)="removeFeaturedImage()" (scanningChange)="featuredScanning.set($event)"></app-update-image-field>
     <app-update-image-field idPrefix="image" heading="Photos"
       [help]="'Up to ' + imagesMax + ' photos, shown in this order. JPG, PNG, WebP or GIF, up to ' + imageMaxMb + ' MB each.'"
       [max]="imagesMax" [rows]="photoRows" [docs]="imageDocs()" [srcs]="imageSrcs()" [choices]="imageDocuments"
-      [choicesLoading]="documentsLoading" [choicesFailed]="documentsFailed" [projectId]="projectIsSelected ? myForm.get('project')!.value : null"
-      (added)="addPhotos($event)" (removed)="removeImage($event)" (moved)="moveImage($event)"></app-update-image-field>
+      [choicesLoading]="documentsLoading" [choicesFailed]="documentsFailed" [projectId]="projectIsSelected ? imageParent() : null"
+      (added)="addPhotos($event)" (removed)="removeImage($event)" (moved)="moveImage($event)" (scanningChange)="photosScanning.set($event)"></app-update-image-field>
     <div class="flex-container">
       <div class="label-pair lrg">
         <label for="attachments">Attachments</label>
@@ -295,7 +295,7 @@
         [disabled]="!myForm.valid || saving" type="button" (click)="save('draft')">{{toDraft?.label ?? 'Save draft'}}</button>
       <button class="btn btn-primary btn-publish" type="button" (click)="save(primaryAction.action)"
         [attr.aria-describedby]="[altNeeded ? 'altNeeded' : '', primaryGoesLive && nonPublicImages.length ? 'publishBlocked' : ''].join(' ').trim() || null"
-        [disabled]="!myForm.valid || saving || (primaryAction.action === 'schedule' && !canSchedule()) || (primaryGoesLive && nonPublicImages.length > 0)">{{primaryAction.label}}</button>
+        [disabled]="!myForm.valid || saving || (primaryAction.action === 'schedule' && !canSchedule()) || (primaryGoesLive && (nonPublicImages.length > 0 || featuredScanning() || photosScanning()))">{{primaryAction.label}}</button>
     </div>
   </div>
 

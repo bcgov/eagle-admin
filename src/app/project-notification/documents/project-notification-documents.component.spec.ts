@@ -1,13 +1,15 @@
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { ProjectNotificationDocumentsComponent } from './project-notification-documents.component';
 import { ConfigService } from 'src/app/services/config.service';
 import { KeycloakService } from 'src/app/services/keycloak.service';
 import { LoggingService } from 'src/app/services/logging.service';
 import { StorageService } from 'src/app/services/storage.service';
 import { ToastService } from 'src/app/services/toast.service';
+import { UPLOAD_POLL_MS } from 'src/app/services/document.service';
 
 describe('ProjectNotificationDocumentsComponent', () => {
   let http: HttpTestingController;
@@ -30,13 +32,20 @@ describe('ProjectNotificationDocumentsComponent', () => {
     http = TestBed.inject(HttpTestingController);
     TestBed.inject(StorageService).state = {
       type: 'currentProject',
-      data: { type: 'currentProjectNotification', data: { _id: 'notification-1', name: 'Notice' } }
+      data: { type: 'currentProjectNotification', data: { _id: '6a7b8c9d0e1f2a3b4c5d6e7f', demiId: 'notification-1', name: 'Notice' } }
     };
   });
 
-  afterEach(() => http.verify());
+  // The upload watch asks for the notification's uploads on every load; most specs here answer none.
+  const INTAKE = '/demi/api/intake/uploads';
 
-  it('lists the notification documents from DEMI, newest first', () => {
+  afterEach(() => {
+    http.match(r => r.url === INTAKE).forEach(r => r.flush([]));
+    http.verify();
+  });
+
+  // A DEMI-created notification keeps its DEMI id after sync-out mints an Eagle `_id`.
+  it('lists the notification documents from DEMI by the notification DEMI id, newest first', () => {
     const fixture = TestBed.createComponent(ProjectNotificationDocumentsComponent);
     fixture.detectChanges();
 
@@ -121,5 +130,99 @@ describe('ProjectNotificationDocumentsComponent', () => {
     const req = http.expectOne(r => r.url === '/demi/api/documents');
     expect(req.request.params.get('project')).toBe('notification-9');
     req.flush([]);
+  });
+
+  // DocumentService routes a 24-hex id to eagle-api, any other to DEMI; a minted eagleId must not win.
+  describe('writes by DEMI id', () => {
+    const EAGLE = '5f1e2d3c4b5a69788796a5b4';
+    const MINTED = '6a7b8c9d0e1f2a3b4c5d6e7f';
+    const notice = (id: string, eagleId: string | null, isPublished: boolean) =>
+      ({ id, eagleId, projectId: 'notification-1', documentSource: 'PROJECT-NOTIFICATION', displayName: id, isPublished });
+    const written = () => http.match(r => r.url !== '/demi/api/documents' && r.url !== INTAKE).map(r => `${r.request.method} ${r.request.url}`);
+
+    function pickAll(rows: object[]) {
+      spyOn(TestBed.inject(NgbModal), 'open').and.returnValue({ componentInstance: {}, result: Promise.resolve(true) } as any);
+      const fixture = TestBed.createComponent(ProjectNotificationDocumentsComponent);
+      fixture.detectChanges();
+      http.expectOne(r => r.url === '/demi/api/documents').flush(rows);
+      fixture.componentInstance.selectAction('selectAll');
+      return fixture.componentInstance;
+    }
+
+    it('publishes a minted row and a DEMI-only row on DEMI, and an Eagle row on eagle-api', fakeAsync(() => {
+      pickAll([notice('uuid-1', MINTED, false), notice('uuid-2', null, false), notice(EAGLE, EAGLE, false)]).publishDocument();
+      flushMicrotasks();
+
+      expect(written()).toEqual(['PUT /demi/api/documents/uuid-1/level', 'PUT /demi/api/documents/uuid-2/level', `PUT /api/document/${EAGLE}/publish`]);
+    }));
+
+    it('unpublishes a minted row on DEMI and an Eagle row on eagle-api', fakeAsync(() => {
+      pickAll([notice('uuid-1', MINTED, true), notice(EAGLE, EAGLE, true)]).unpublishDocument();
+      flushMicrotasks();
+
+      expect(written()).toEqual(['PUT /demi/api/documents/uuid-1/level', `PUT /api/document/${EAGLE}/unpublish`]);
+    }));
+
+    it('deletes a minted row on DEMI and an Eagle row on eagle-api', fakeAsync(() => {
+      pickAll([notice('uuid-1', MINTED, false), notice(EAGLE, EAGLE, false)]).deleteDocument();
+      flushMicrotasks();
+
+      expect(written()).toEqual(['DELETE /demi/api/documents/uuid-1', `DELETE /api/document/${EAGLE}`]);
+    }));
+
+    it('copies the DEMI download link of the picked row', () => {
+      const component = pickAll([notice('uuid-1', MINTED, true)]);
+      let copied = '';
+      spyOn(document, 'execCommand').and.callFake(() => {
+        copied = (document.activeElement as HTMLTextAreaElement).value;
+        return true;
+      });
+
+      component.selectAction('copyLink');
+
+      expect(copied).toBe(`${window.location.origin}/demi-search/documents/uuid-1/download`);
+    });
+  });
+
+  describe('upload rows', () => {
+    const DOCUMENTS = '/demi/api/documents';
+    const upload = (id: string, documentSource = 'PROJECT-NOTIFICATION') =>
+      ({ id, displayName: id, scanStatus: 'pending', scanRejectReason: null, createdAt: '2026-12-01T00:00:00Z', scannedAt: null, documentSource });
+    const notice = (id: string) => ({ id, eagleId: null, projectId: 'notification-1', documentSource: 'PROJECT-NOTIFICATION', displayName: id });
+
+    it('lists a scanning upload first and re-reads the list fresh once the scan clears it', fakeAsync(() => {
+      const fixture = TestBed.createComponent(ProjectNotificationDocumentsComponent);
+      fixture.detectChanges();
+      http.expectOne(r => r.url === DOCUMENTS).flush([notice('n1')], { headers: { 'x-total-count': '1' } });
+      http.expectOne(r => r.url === INTAKE).flush([upload('u1'), upload('c1', 'COMMENT')]);
+      const rows = () => fixture.componentInstance.documentTableData().data;
+      expect(rows().map(row => row.id)).toEqual(['u1', 'n1']);
+
+      tick(UPLOAD_POLL_MS);
+      http.expectOne(r => r.url === INTAKE).flush([]);
+      tick(0);
+      const fresh = http.expectOne(r => r.url === DOCUMENTS);
+      expect(fresh.request.headers.get('cache-control')).toBe('no-cache');
+      expect(fresh.request.params.get('page')).toBe('1');
+      expect(rows()[0].scanStatus).toBe('clean');
+      fresh.flush([notice('u1'), notice('n1')], { headers: { 'x-total-count': '2' } });
+
+      expect(rows().map(row => row.id)).toEqual(['u1', 'n1']);
+      expect(rows()[0].scanStatus).toBeUndefined();
+    }));
+
+    it('hides Upload Document(s) at 19 documents and 1 scanning upload', async () => {
+      const fixture = TestBed.createComponent(ProjectNotificationDocumentsComponent);
+      fixture.detectChanges();
+      http.expectOne(r => r.url === DOCUMENTS).flush([notice('n1')], { headers: { 'x-total-count': '19' } });
+      http.expectOne(r => r.url === INTAKE).flush([upload('u1')]);
+      fixture.nativeElement.querySelector('#actionDropdown').click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(document.querySelector('[aria-labelledby="actionDropdown"]')).not.toBeNull();
+      expect(document.querySelector('#button-upl')).toBeNull();
+      fixture.destroy();
+    });
   });
 });

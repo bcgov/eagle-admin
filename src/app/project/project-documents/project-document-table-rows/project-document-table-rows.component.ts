@@ -7,14 +7,14 @@ import { TableComponent } from 'src/app/shared/components/table-template/table.c
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LoggingService } from 'src/app/services/logging.service';
-import { eagleWriteId } from 'src/app/models/demi/demi-ids';
+import { ScanStatusComponent } from 'src/app/shared/components/scan-status/scan-status.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
     selector: 'tbody[app-document-table-rows]',
     templateUrl: './project-document-table-rows.component.html',
     styleUrl: './project-document-table-rows.component.css',
-    imports: [DatePipe, FormsModule, RouterModule],
+    imports: [DatePipe, FormsModule, RouterModule, ScanStatusComponent],
 })
 
 export class DocumentTableRowsComponent implements OnInit, TableComponent {
@@ -44,6 +44,9 @@ export class DocumentTableRowsComponent implements OnInit, TableComponent {
   }
 
   selectItem(item) {
+    if (item.selectable === false) {
+      return;
+    }
     if (this.activeLegislationYear && item && this.activeLegislationYear !== item.legislation) {
       alert('To use multi-edit, please select documents with the same legislation year.');
       return;
@@ -65,15 +68,19 @@ export class DocumentTableRowsComponent implements OnInit, TableComponent {
   }
 
   goToItem(item) {
+    if (item.scanStatus) {
+      return;
+    }
     this.activeLegislationYear = 0;
     this.router.navigate(['/p', item.projectEagleId, 'project-documents', 'detail', item.id]);
   }
 
   favoriteDocument(document) {
-    const id = eagleWriteId(document);
-    if (!id) {
-      this.toastService.error('This document exists only in DEMI and cannot be featured here.');
-    } else if (document.isFeatured) {
+    if (document.scanStatus) {
+      return;
+    }
+    const id = document.id;
+    if (document.isFeatured) {
       this.documentService.unFeature(id).subscribe(
         () => {
           document.isFeatured = false;
