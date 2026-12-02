@@ -49,7 +49,7 @@ describe('ProjectDocumentsUploadComponent', () => {
     return file;
   }
 
-  // Two picked files and the required selects filled, so both upload buttons are enabled.
+  // Two picked files and the required selects filled, so the Upload button is enabled.
   function createReady() {
     const fixture = create();
     fixture.componentInstance.addDocuments([fileOf('a.pdf'), fileOf('b.pdf')]);
@@ -116,12 +116,12 @@ describe('ProjectDocumentsUploadComponent', () => {
     });
   });
 
-  it('publishes on release from Upload & Publish only, and a later Upload after it failed does not', () => {
+  it('does not publish an Upload after a failed upload and publish', () => {
     const fixture = createReady();
     const published = () => documents.upload.calls.allArgs().map(([, request]) => request.publishOnRelease);
     documents.upload.and.returnValue(throwError(() => new Error('intake unavailable')));
 
-    button(fixture, 'Upload & Publish').click();
+    fixture.componentInstance.uploadAndPublish();
     expect(published()).toEqual([true, true]);
 
     documents.upload.calls.reset();
@@ -129,7 +129,7 @@ describe('ProjectDocumentsUploadComponent', () => {
     expect(published()).toEqual([false, false]);
   });
 
-  it('hides both upload buttons while an upload runs and brings them back when it fails', () => {
+  it('hides the Upload button while an upload runs and brings it back when it fails', () => {
     const fixture = createReady();
     const intake = new Subject<DemiUploadEvent>();
     documents.upload.and.returnValue(intake);
@@ -137,12 +137,10 @@ describe('ProjectDocumentsUploadComponent', () => {
     button(fixture, 'Upload').click();
     fixture.detectChanges();
     expect(button(fixture, 'Upload')).toBeUndefined();
-    expect(button(fixture, 'Upload & Publish')).toBeUndefined();
 
     intake.error(new Error('intake unavailable'));
     fixture.detectChanges();
     expect(button(fixture, 'Upload').disabled).toBeFalse();
-    expect(button(fixture, 'Upload & Publish').disabled).toBeFalse();
   });
 
   it('refuses a file over 2 GB before any upload and keeps the other files', () => {

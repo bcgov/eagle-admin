@@ -53,7 +53,7 @@ describe('ProjectNotificationUploadComponent', () => {
     expect(browse.textContent).toContain('browse');
   });
 
-  // One picked file and a filled form, so both upload buttons are enabled.
+  // One picked file and a filled form, so the Upload button is enabled.
   function createWithFile() {
     const fixture = TestBed.createComponent(ProjectNotificationUploadComponent);
     const file = new File(['x'], 'letter.pdf');
@@ -63,9 +63,9 @@ describe('ProjectNotificationUploadComponent', () => {
     fixture.componentInstance.myForm.patchValue({ type: 'doctype-1', author: 'Proponent', date: { year: 2026, month: 11, day: 4 } });
     fixture.componentRef.injector.get(ChangeDetectorRef).markForCheck();
     fixture.detectChanges();
-    const button = (text: string) => Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
-      .find(each => each.textContent.trim() === text);
-    return { fixture, upload: button('Upload'), uploadAndPublish: button('Upload & Publish'), file };
+    const upload = Array.from(fixture.nativeElement.querySelectorAll('button[type="submit"]') as NodeListOf<HTMLButtonElement>)
+      .find(button => button.textContent.trim() === 'Upload');
+    return { fixture, upload, file };
   }
 
   it('sends each file to intake with the notification fields, under the notification DEMI id', () => {
@@ -96,12 +96,12 @@ describe('ProjectNotificationUploadComponent', () => {
     });
   });
 
-  it('publishes on release from Upload & Publish only, and a later Upload after it failed does not', () => {
-    const { upload, uploadAndPublish } = createWithFile();
+  it('does not publish an Upload after a failed upload and publish', () => {
+    const { fixture, upload } = createWithFile();
     const published = () => documents.upload.calls.allArgs().map(([, request]) => request.publishOnRelease);
     documents.upload.and.returnValue(throwError(() => new Error('intake unavailable')));
 
-    uploadAndPublish.click();
+    fixture.componentInstance.uploadAndPublish();
     expect(published()).toEqual([true]);
 
     documents.upload.calls.reset();
@@ -109,20 +109,18 @@ describe('ProjectNotificationUploadComponent', () => {
     expect(published()).toEqual([false]);
   });
 
-  it('disables both upload buttons while an upload runs and enables them when it fails', () => {
-    const { fixture, upload, uploadAndPublish } = createWithFile();
+  it('disables the Upload button while an upload runs and enables it when it fails', () => {
+    const { fixture, upload } = createWithFile();
     const intake = new Subject<DemiUploadEvent>();
     documents.upload.and.returnValue(intake);
 
     upload.click();
     fixture.detectChanges();
     expect(upload.disabled).toBeTrue();
-    expect(uploadAndPublish.disabled).toBeTrue();
 
     intake.error(new Error('intake unavailable'));
     fixture.detectChanges();
     expect(upload.disabled).toBeFalse();
-    expect(uploadAndPublish.disabled).toBeFalse();
   });
 
   it('refuses a file over 2 GB before any upload', () => {
