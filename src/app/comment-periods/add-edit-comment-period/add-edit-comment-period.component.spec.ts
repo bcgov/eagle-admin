@@ -19,7 +19,7 @@ describe('AddEditCommentPeriodComponent', () => {
 
   // Form-logic specs skip detectChanges, so the TinyMCE template never renders.
   function open(
-    params: Record<string, string>, path: string, project: object, period?: CommentPeriod
+    params: Record<string, string>, path: string, project: object, period?: CommentPeriod, lists: object[] = []
   ): AddEditCommentPeriodComponent {
     commentPeriodService = jasmine.createSpyObj('CommentPeriodService', ['save', 'add']);
     commentPeriodService.save.and.returnValue(of(nativeCommentPeriod()));
@@ -42,7 +42,7 @@ describe('AddEditCommentPeriodComponent', () => {
         },
         { provide: Router, useValue: jasmine.createSpyObj('Router', ['navigate']) },
         { provide: CommentPeriodService, useValue: commentPeriodService },
-        { provide: ConfigService, useValue: { lists: [] } },
+        { provide: ConfigService, useValue: { lists } },
         { provide: DocumentService, useValue: documentService },
         { provide: StorageService, useValue: storage },
         { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['success', 'error']) },
@@ -66,6 +66,16 @@ describe('AddEditCommentPeriodComponent', () => {
     });
     component.onSubmit();
   }
+
+  it('offers a 1996 project the 2002 milestones', () => {
+    const lists = [
+      { _id: 'm02', type: 'label', legislation: 2002 },
+      { _id: 'm18', type: 'label', legislation: 2018 }
+    ];
+    const component = open({ projId: 'p1' }, 'add', { _id: 'p1', legislationYear: 1996 }, undefined, lists);
+
+    expect(component.milestones.map(milestone => milestone._id)).toEqual(['m02']);
+  });
 
   it('add under /p POSTs projectId = project demiId and returns to the route parent', () => {
     // A DEMI-minted project has no Eagle _id; the route carries its DEMI id.

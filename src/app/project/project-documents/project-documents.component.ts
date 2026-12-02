@@ -27,6 +27,7 @@ import { LoggingService } from 'src/app/services/logging.service';
 import { LoadingStateService } from 'src/app/services/loading-state.service';
 import { NgSelectModule } from '@ng-select/ng-select';
 import { nextSortBy } from 'src/app/shared/utils/table-template-utils';
+import { listYear } from 'src/app/projects/add-edit-project/edit-tabs';
 import { nativeDocumentSort } from './document-edit/legacy-document-row';
 import { UploadRows } from 'src/app/shared/utils/upload-rows';
 
@@ -182,31 +183,28 @@ export class ProjectDocumentsComponent implements OnInit {
   async initLists() {
     await this.configService.ensureListsLoaded();
 
-    // Filter options cover only the project's legislation year; the resolver fills storageService before ngOnInit.
-    const projectLegislation: number = this.storageService.currentProjectData?.legislationYear;
+    // The resolver fills storageService before ngOnInit. A year with no rows of a type (null, 2025) shows every year, grouped.
+    const act = listYear(this.storageService.currentProjectData?.legislationYear);
+    const ofType = (type: string) => {
+      const rows = this.configService.lists.filter(item => item.type === type);
+      const ownYear = rows.filter(item => Number(item.legislation) === act);
+      return (ownYear.length ? ownYear : rows).sort((a, b) => (a.listOrder || 0) - (b.listOrder || 0));
+    };
 
     if (this.milestones.length === 0) {
-      this.milestones = this.configService.lists
-        .filter(item => item.type === 'label' && (!projectLegislation || item.legislation === projectLegislation))
-        .sort((a, b) => (a.listOrder || 0) - (b.listOrder || 0));
+      this.milestones = ofType('label');
     }
 
     if (this.authors.length === 0) {
-      this.authors = this.configService.lists
-        .filter(item => item.type === 'author' && (!projectLegislation || item.legislation === projectLegislation))
-        .sort((a, b) => (a.listOrder || 0) - (b.listOrder || 0));
+      this.authors = ofType('author');
     }
 
     if (this.types.length === 0) {
-      this.types = this.configService.lists
-        .filter(item => item.type === 'doctype' && (!projectLegislation || item.legislation === projectLegislation))
-        .sort((a, b) => (a.listOrder || 0) - (b.listOrder || 0));
+      this.types = ofType('doctype');
     }
 
     if (this.projectPhases.length === 0) {
-      this.projectPhases = this.configService.lists
-        .filter(item => item.type === 'projectPhase' && (!projectLegislation || item.legislation === projectLegislation))
-        .sort((a, b) => (a.listOrder || 0) - (b.listOrder || 0));
+      this.projectPhases = ofType('projectPhase');
     }
       this.route.params
         .pipe(
