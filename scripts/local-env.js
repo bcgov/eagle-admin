@@ -3,7 +3,6 @@
 const fs = require('fs');
 const path = require('path');
 const util = require('util');
-const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
 // process.env holds the whole shell; only these keys may reach the browser.
@@ -15,12 +14,6 @@ function readLocalEnv(root = ROOT) {
   const file = path.join(root, '.env.local');
   const fromFile = fs.existsSync(file) ? util.parseEnv(fs.readFileSync(file, 'utf-8')) : {};
   return { ...fromFile, ...process.env };
-}
-
-function readEnvJs(root = ROOT) {
-  const sandbox = { __env: {} };
-  vm.runInNewContext(fs.readFileSync(envJsPath(root), 'utf-8'), sandbox);
-  return sandbox.__env;
 }
 
 function writeServeEnvJs(root = ROOT) {
@@ -35,4 +28,4 @@ function writeServeEnvJs(root = ROOT) {
 
 if (require.main === module) writeServeEnvJs();
 
-module.exports = { readLocalEnv, readEnvJs, writeServeEnvJs };
+module.exports = { readLocalEnv, writeServeEnvJs };

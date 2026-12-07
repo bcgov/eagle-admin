@@ -62,7 +62,7 @@ yarn start
 
 The dev server runs on port 4200. Open <http://localhost:4200/admin/>.
 
-The local app runs against the test environment by default. The dev server proxies `/api` to eagle-api test and `/demi/api` to DEMI test.
+The local app runs against the test environment by default. The dev server proxies `/demi/api` to DEMI test.
 
 You sign in with the test Keycloak (`eao-epic` realm). Your account needs the `sysadmin` realm role, or the app sends you to `/admin/not-authorized`.
 
@@ -74,7 +74,6 @@ Copy `.env.example` to `.env.local`, edit it, and restart `yarn start`. Use `yar
 |---|---|---|
 | `KEYCLOAK_URL` | Keycloak base URL, `/auth` included | `https://test.loginproxy.gov.bc.ca/auth` |
 | `KEYCLOAK_REALM` | Keycloak realm | `eao-epic` |
-| `EAGLE_API_TARGET` | Where `/api` and `/analytics` go | `API_LOCATION` in `src/env.js` (eagle-api test) |
 | `DEMI_API_TARGET` | Where `/demi/api` goes | `https://demi-apim-test.azure-api.net` |
 | `DEMI_SEARCH_TARGET` | Where `/demi-search` goes | `https://test.projects.eao.gov.bc.ca` |
 
