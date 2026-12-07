@@ -132,7 +132,7 @@ describe('ProjectNotificationDocumentsComponent', () => {
     req.flush([]);
   });
 
-  // DocumentService routes a 24-hex id to eagle-api, any other to DEMI; a minted eagleId must not win.
+  // Each row is written under its own DEMI id; a minted `eagleId` (24-hex, not the DEMI id) must not be used as the id.
   describe('writes by DEMI id', () => {
     const EAGLE = '5f1e2d3c4b5a69788796a5b4';
     const MINTED = '6a7b8c9d0e1f2a3b4c5d6e7f';
