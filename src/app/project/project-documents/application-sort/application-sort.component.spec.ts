@@ -43,7 +43,7 @@ describe('DocumentApplicationSortComponent', () => {
         provideHttpClientTesting(),
         { provide: ActivatedRoute, useValue: { params: of(params) } },
         { provide: StorageService, useValue: storage },
-        { provide: ConfigService, useValue: { lists: LISTS, getApiPath: () => '/api', getDemiApiPath: () => '/demi/api' } },
+        { provide: ConfigService, useValue: { lists: LISTS, getDemiApiPath: () => '/demi/api' } },
         { provide: KeycloakService, useValue: { keycloakEnabled: true } },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'warn', 'info', 'debug']) }
       ]
@@ -133,11 +133,18 @@ describe('DocumentApplicationSortComponent', () => {
       expect(req.request.body).toEqual({ sortOrder: 2 });
     });
 
-    it('sends each Eagle row its own sort order as FormData to eagle-api', () => {
+    it('sends each Eagle row its own sort order to DEMI by its Eagle id', () => {
       save([{ id: EAGLE_ID, sortOrder: 1 }, { id: EAGLE_ID_2, sortOrder: 2 }]);
 
-      expect((http.expectOne(`/api/document/${EAGLE_ID}`).request.body as FormData).get('sortOrder')).toBe('1');
-      expect((http.expectOne(`/api/document/${EAGLE_ID_2}`).request.body as FormData).get('sortOrder')).toBe('2');
+      expect(http.expectOne(`/demi/api/documents/${EAGLE_ID}`).request.body).toEqual({ sortOrder: 1 });
+      expect(http.expectOne(`/demi/api/documents/${EAGLE_ID_2}`).request.body).toEqual({ sortOrder: 2 });
+    });
+
+    // eagle-api ignored a falsy sortOrder; a cleared or 0 box must not change the order staff see.
+    it('sends no request for a sort order of 0 or a cleared box', () => {
+      save([{ id: EAGLE_ID, sortOrder: 0 }, { id: DEMI_ID, sortOrder: null }]);
+
+      http.expectNone(r => r.method === 'PUT');
     });
   });
 });

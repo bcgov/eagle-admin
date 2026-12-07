@@ -27,7 +27,7 @@ describe('DocumentService native reads', () => {
       providers: [
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting(),
-        { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api' } },
+        { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api' } },
         { provide: KeycloakService, useValue: { keycloakEnabled: true } },
         { provide: LoggingService, useValue: logger },
         { provide: ToastService, useValue: toast }
@@ -190,7 +190,7 @@ describe('DocumentService uploads and writes on DEMI', () => {
         provideHttpClient(withInterceptorsFromDi(), withInterceptors([httpCacheInterceptor])),
         provideHttpClientTesting(),
         { provide: HTTP_INTERCEPTORS, useClass: TokenInterceptor, multi: true },
-        { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api' } },
+        { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api' } },
         { provide: KeycloakService, useValue: { keycloakEnabled: true, getToken: () => 'staff-token' } },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'warn', 'info', 'debug']) },
         { provide: ToastService, useValue: toast }
@@ -381,40 +381,18 @@ describe('DocumentService uploads and writes on DEMI', () => {
     });
   });
 
-  // An Eagle-owned row written on DEMI is never sent to Eagle, and the next eagle-api push reverts it.
-  describe('writes to an Eagle-owned row', () => {
-    const write = (method: string, url: string) => http.expectOne(r => r.method === method && r.url === url);
+  it('sends every write on an Eagle id to DEMI only', () => {
     const eagleId = '5886936ba4acd4014b81ef3c';
-
-    it('publishes and unpublishes through eagle-api', () => {
-      service.publish(eagleId).subscribe();
-      write('PUT', `/api/document/${eagleId}/publish`);
-      service.unPublish(eagleId).subscribe();
-      write('PUT', `/api/document/${eagleId}/unpublish`);
-    });
-
-    it('features and unfeatures through eagle-api', () => {
-      service.feature(eagleId).subscribe();
-      write('PUT', `/api/document/${eagleId}/feature`);
-      service.unFeature(eagleId).subscribe();
-      write('PUT', `/api/document/${eagleId}/unfeature`);
-    });
-
-    it('deletes a legacy row through eagle-api', () => {
-      service.delete(eagleId).subscribe();
-      write('DELETE', `/api/document/${eagleId}`);
-    });
-
-    it('sends an Eagle form to eagle-api', () => {
-      const form = new FormData();
-      form.set('sortOrder', '3');
-      service.update(form, eagleId).subscribe();
-      expect(write('PUT', `/api/document/${eagleId}`).request.body).toBe(form);
-    });
-
-    it('refuses DEMI fields before any request', async () => {
-      await expectAsync(firstValueFrom(service.update({ sortOrder: 3 }, eagleId))).toBeRejectedWithError(/held in Eagle/);
-      http.expectNone(() => true);
-    });
+    const writes = [
+      service.publish(eagleId), service.unPublish(eagleId), service.feature(eagleId), service.unFeature(eagleId),
+      service.update({ sortOrder: 3 }, eagleId), service.delete(eagleId)
+    ];
+    writes.forEach(write => write.subscribe());
+    const sent = http.match(() => true).map(req => `${req.request.method} ${req.request.url}`);
+    expect(sent).toEqual([
+      `PUT /demi/api/documents/${eagleId}/level`, `PUT /demi/api/documents/${eagleId}/level`,
+      `PUT /demi/api/documents/${eagleId}`, `PUT /demi/api/documents/${eagleId}`, `PUT /demi/api/documents/${eagleId}`,
+      `DELETE /demi/api/documents/${eagleId}`
+    ]);
   });
 });

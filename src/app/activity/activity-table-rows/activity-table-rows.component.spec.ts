@@ -25,7 +25,7 @@ describe('ActivityTableRowsComponent', () => {
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting(),
         KeycloakService,
-        { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api' } },
+        { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api' } },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'debug']) },
         { provide: ToastService, useValue: toastService },
         { provide: Router, useValue: jasmine.createSpyObj('Router', ['navigate']) },

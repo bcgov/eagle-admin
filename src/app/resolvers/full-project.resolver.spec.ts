@@ -40,7 +40,7 @@ describe('fullProjectResolver', () => {
       providers: [
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting(),
-        { provide: ConfigService, useValue: { config: () => ({}), getApiPath: () => '/api', getDemiApiPath: () => '/demi' } },
+        { provide: ConfigService, useValue: { config: () => ({}), getDemiApiPath: () => '/demi' } },
         { provide: KeycloakService, useValue: { keycloakEnabled: true } },
         { provide: LoggingService, useValue: logger },
         { provide: ToastService, useValue: toast }

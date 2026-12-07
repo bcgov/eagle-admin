@@ -16,7 +16,7 @@ describe('httpCacheInterceptor', () => {
       providers: [
         provideHttpClient(withInterceptors([httpCacheInterceptor])),
         provideHttpClientTesting(),
-        { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api' } },
+        { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api' } },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'warn', 'info', 'debug']) }
       ]
     });
@@ -49,17 +49,6 @@ describe('httpCacheInterceptor', () => {
     expect(refetches('/demi/api/projects?page=1')).toBeFalse();
   });
 
-  it('drops every cached DEMI read after an eagle-api write, whatever the kind', () => {
-    prime('/demi/api/projects?page=1');
-    prime('/demi/api/organizations/o1');
-
-    client.put('/api/project/p1', {}).subscribe();
-    http.expectOne('/api/project/p1').flush({});
-
-    expect(refetches('/demi/api/projects?page=1')).toBeTrue();
-    expect(refetches('/demi/api/organizations/o1')).toBeTrue();
-  });
-
   it('drops every cached DEMI read after a DEMI write, whatever the kind', () => {
     prime('/demi/api/users?ids=u1');
     prime('/demi/api/projects?page=1');
@@ -78,24 +67,6 @@ describe('httpCacheInterceptor', () => {
     http.expectOne('/demi/api/groups/g1').flush({ error: 'Forbidden.' }, { status: 403, statusText: 'Forbidden' });
 
     expect(refetches('/demi/api/users')).toBeFalse();
-  });
-
-  it('keeps cached DEMI reads when the eagle-api write fails', () => {
-    prime('/demi/api/projects');
-
-    client.put('/api/project/p1', {}).subscribe({ error: () => undefined });
-    http.expectOne('/api/project/p1').flush({}, { status: 500, statusText: 'Server Error' });
-
-    expect(refetches('/demi/api/projects')).toBeFalse();
-  });
-
-  it('keeps cached eagle-api reads of other kinds after an eagle-api write', () => {
-    prime('/api/organization/o1');
-
-    client.put('/api/project/p1', {}).subscribe();
-    http.expectOne('/api/project/p1').flush({});
-
-    expect(refetches('/api/organization/o1')).toBeFalse();
   });
 
   it('keeps cached DEMI reads after a write to another path', () => {
@@ -136,10 +107,10 @@ describe('httpCacheInterceptor', () => {
   });
 
   it('does not cache a fresh read outside the DEMI path', () => {
-    client.get('/api/project/p1', { headers: { 'cache-control': 'no-cache' } }).subscribe();
-    http.expectOne('/api/project/p1').flush({});
+    client.get('/analytics/summary', { headers: { 'cache-control': 'no-cache' } }).subscribe();
+    http.expectOne('/analytics/summary').flush({});
 
-    expect(refetches('/api/project/p1')).toBeTrue();
+    expect(refetches('/analytics/summary')).toBeTrue();
   });
 
   it('keeps a fresh DEMI read over an older cached read that finishes after it', () => {

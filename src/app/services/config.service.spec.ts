@@ -85,14 +85,14 @@ describe('ConfigService', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('takes Keycloak from DEMI /config and site values from /config/public, nothing from eagle-api', async () => {
+  it('takes Keycloak from DEMI /config and only the site values from /config/public', async () => {
     spyOn<any>(service, 'devMode').and.returnValue(false);
-    window.__env = { ...deployedEnv, BANNER_COLOUR: 'blue', KEYCLOAK_ENABLED: true, API_PATH: '/api' };
+    window.__env = { ...deployedEnv, BANNER_COLOUR: 'blue', KEYCLOAK_ENABLED: true };
     const fetchSpy = stubFetch(
       fakeResponse(true, { ...keycloakConfig, KEYCLOAK_CLIENT_ID: 'demi-admin', KEYCLOAK_ENABLED: false, BANNER_COLOUR: 'blue' }),
       fakeResponse(true, {
         ENVIRONMENT: 'test', BANNER_COLOUR: 'orange', EAGLE_ANALYTICS_URL: '/api/usage',
-        APPINSIGHTS_CONNECTION_STRING: 'InstrumentationKey=test', API_PATH: '/public-api'
+        APPINSIGHTS_CONNECTION_STRING: 'InstrumentationKey=test'
       })
     );
 
@@ -102,7 +102,6 @@ describe('ConfigService', () => {
       KEYCLOAK_CLIENT_ID: 'eagle-admin-console',
       KEYCLOAK_ENABLED: true,
       ENVIRONMENT: 'dev',
-      API_PATH: '/api',
       BANNER_COLOUR: 'orange',
       EAGLE_ANALYTICS_URL: '/api/usage',
       APPINSIGHTS_CONNECTION_STRING: 'InstrumentationKey=test'

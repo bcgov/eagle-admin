@@ -84,7 +84,7 @@ describe('AddEditActivityComponent', () => {
         { provide: DocumentService, useValue: documentService },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['warn', 'error', 'info', 'debug']) },
         { provide: ConfigService, useValue: {
-          ensureListsLoaded: () => Promise.resolve(), listsSignal: signal([]), regions: [], getApiPath: () => '/api', getDemiApiPath: () => '/demi/api'
+          ensureListsLoaded: () => Promise.resolve(), listsSignal: signal([]), regions: [], getDemiApiPath: () => '/demi/api'
         } }
       ]
     });

@@ -66,7 +66,7 @@ describe('LinkOrganizationComponent sort query', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: ActivatedRoute, useValue: { params: of(routeParams), snapshot: { data: {} } } },
-        { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api' } },
+        { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api' } },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'warn', 'debug']) },
         { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['error']) },
         { provide: StorageService, useValue: { state: {} } },

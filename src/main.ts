@@ -15,7 +15,6 @@ import { GlobalErrorHandler } from './app/services/global-error-handler';
 import { TelemetryService } from './app/services/telemetry.service';
 import { loggingInterceptor } from './app/interceptors/logging.interceptor';
 import { httpCacheInterceptor } from './app/interceptors/http-cache.interceptor';
-import { mirrorNoticeInterceptor } from './app/interceptors/mirror-notice.interceptor';
 
 if (environment.production) {
   enableProdMode();
@@ -28,14 +27,9 @@ function initConfig(
 ) {
   return async () => {
     await configService.init();
-    const apiLocation = configService.config().API_LOCATION;
-    const correlationHosts = [window.location.host];
-    if (apiLocation?.startsWith('http')) {
-      try { correlationHosts.push(new URL(apiLocation).host); } catch { /* malformed API_LOCATION, keep default host */ }
-    }
     // Not awaited: loading the Application Insights chunk must not delay first paint.
     telemetryService
-      .init(configService.config().APPINSIGHTS_CONNECTION_STRING, 'eagle-admin', correlationHosts)
+      .init(configService.config().APPINSIGHTS_CONNECTION_STRING, 'eagle-admin', [window.location.host])
       .catch(err => console.error('Telemetry init failed:', err));
     await keycloakService.init();
   };
@@ -60,7 +54,7 @@ bootstrapApplication(AppComponent, {
     provideAnimations(),
     provideHttpClient(
       withInterceptorsFromDi(),
-      withInterceptors([httpCacheInterceptor, loggingInterceptor, mirrorNoticeInterceptor]),
+      withInterceptors([httpCacheInterceptor, loggingInterceptor]),
     ),
     { provide: HTTP_INTERCEPTORS, useClass: TokenInterceptor, multi: true },
     { provide: ErrorHandler, useClass: GlobalErrorHandler },
@@ -72,8 +66,7 @@ bootstrapApplication(AppComponent, {
   const alert = document.createElement('p');
   alert.setAttribute('role', 'alert');
   alert.textContent = 'The EPIC admin console could not start. Please try again shortly.';
-  // Replace app-root rather than appending: index.html ships a placeholder spinner inside it,
-  // and nothing else removes it, so appending leaves the page saying "loading" and "could not
-  // start" at the same time.
+  // Replace, not append: index.html's placeholder spinner sits in app-root and nothing else
+  // removes it, so appending would show "loading" and "could not start" together.
   (document.querySelector('app-root') ?? document.body).replaceChildren(alert);
 });

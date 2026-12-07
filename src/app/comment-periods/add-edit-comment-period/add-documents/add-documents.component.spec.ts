@@ -31,7 +31,7 @@ describe('AddDocumentComponent', () => {
             parent: { parent: { snapshot: { params: { projId: 'eagle-project-1' } } } }
           }
         },
-        { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api' } },
+        { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api' } },
         { provide: KeycloakService, useValue: { keycloakEnabled: true } },
         { provide: ToastService, useValue: toast },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['debug', 'error', 'warn', 'info']) }

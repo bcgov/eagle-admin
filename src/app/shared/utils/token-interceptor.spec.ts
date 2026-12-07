@@ -27,7 +27,7 @@ describe('TokenInterceptor', () => {
         provideHttpClientTesting(),
         { provide: HTTP_INTERCEPTORS, useClass: TokenInterceptor, multi: true },
         { provide: KeycloakService, useValue: keycloak },
-        { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api' } }
+        { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api' } }
       ]
     });
     client = TestBed.inject(HttpClient);
@@ -54,10 +54,6 @@ describe('TokenInterceptor', () => {
   };
 
   describe('which requests get the bearer', () => {
-    it('adds it to the eagle-api path', () => {
-      expect(authOf('/api/project/1')).toBe('Bearer old');
-    });
-
     it('adds it to the DEMI path', () => {
       expect(authOf('/demi/api/projects?page=1')).toBe('Bearer old');
     });
@@ -81,12 +77,16 @@ describe('TokenInterceptor', () => {
       expect(authOf('https://objectstore.example.ca/bucket/doc.pdf?X-Amz-Signature=abc')).toBeNull();
     });
 
-    it('leaves it off another host even when the path is /api', () => {
-      expect(authOf('https://other.example.ca/api/project')).toBeNull();
+    it('leaves it off another host even when the path is /demi/api', () => {
+      expect(authOf('https://other.example.ca/demi/api/projects')).toBeNull();
     });
 
     it('leaves it off a same-origin path that only shares a prefix', () => {
-      expect(authOf('/apidocs/index.html')).toBeNull();
+      expect(authOf('/demi/apidocs/index.html')).toBeNull();
+    });
+
+    it('leaves it off the same-origin eagle-api path', () => {
+      expect(authOf('/api/project/1')).toBeNull();
     });
 
     it('leaves it off same-origin static files', () => {
@@ -108,11 +108,11 @@ describe('TokenInterceptor', () => {
     });
 
     it('refreshes on 403 and retries with the new token', async () => {
-      const result = firstValueFrom(client.get<{ ok: boolean }>('/api/project'));
-      http.expectOne('/api/project').flush({}, { status: 403, statusText: 'Forbidden' });
+      const result = firstValueFrom(client.get<{ ok: boolean }>('/demi/api/project'));
+      http.expectOne('/demi/api/project').flush({}, { status: 403, statusText: 'Forbidden' });
 
       refreshWith('new');
-      const retry = http.expectOne('/api/project');
+      const retry = http.expectOne('/demi/api/project');
       expect(retry.request.headers.get('Authorization')).toBe('Bearer new');
       retry.flush({ ok: true });
 
@@ -120,8 +120,8 @@ describe('TokenInterceptor', () => {
     });
 
     it('passes other errors straight through without a refresh', async () => {
-      const result = firstValueFrom(client.get('/api/project'));
-      http.expectOne('/api/project').flush({}, { status: 500, statusText: 'Server Error' });
+      const result = firstValueFrom(client.get('/demi/api/project'));
+      http.expectOne('/demi/api/project').flush({}, { status: 500, statusText: 'Server Error' });
 
       await expectAsync(result).toBeRejectedWith(jasmine.objectContaining({ status: 500 }));
       expect(keycloak.refreshToken).not.toHaveBeenCalled();
@@ -137,21 +137,21 @@ describe('TokenInterceptor', () => {
     });
 
     it('runs one refresh for requests that fail together', () => {
-      client.get('/api/a').subscribe(ignoreErrors);
+      client.get('/demi/api/a').subscribe(ignoreErrors);
       client.get('/demi/api/b').subscribe(ignoreErrors);
-      http.expectOne('/api/a').flush({}, { status: 401, statusText: 'Unauthorized' });
+      http.expectOne('/demi/api/a').flush({}, { status: 401, statusText: 'Unauthorized' });
       http.expectOne('/demi/api/b').flush({}, { status: 401, statusText: 'Unauthorized' });
 
       refreshWith('new');
 
       expect(keycloak.refreshToken).toHaveBeenCalledTimes(1);
-      http.expectOne('/api/a').flush({});
+      http.expectOne('/demi/api/a').flush({});
       http.expectOne('/demi/api/b').flush({});
     });
 
     it('hands back the original 401 when the refresh fails', async () => {
-      const result = firstValueFrom(client.get('/api/project'));
-      http.expectOne('/api/project').flush({}, { status: 401, statusText: 'Unauthorized' });
+      const result = firstValueFrom(client.get('/demi/api/project'));
+      http.expectOne('/demi/api/project').flush({}, { status: 401, statusText: 'Unauthorized' });
 
       refresh.error(undefined);
 
@@ -159,17 +159,17 @@ describe('TokenInterceptor', () => {
     });
 
     it('tries a fresh refresh after an earlier one failed', () => {
-      client.get('/api/first').subscribe(ignoreErrors);
-      http.expectOne('/api/first').flush({}, { status: 401, statusText: 'Unauthorized' });
+      client.get('/demi/api/first').subscribe(ignoreErrors);
+      http.expectOne('/demi/api/first').flush({}, { status: 401, statusText: 'Unauthorized' });
       refresh.error(undefined);
 
       refresh = new Subject<boolean>();
-      client.get('/api/second').subscribe(ignoreErrors);
-      http.expectOne('/api/second').flush({}, { status: 401, statusText: 'Unauthorized' });
+      client.get('/demi/api/second').subscribe(ignoreErrors);
+      http.expectOne('/demi/api/second').flush({}, { status: 401, statusText: 'Unauthorized' });
       refreshWith('new');
 
       expect(keycloak.refreshToken).toHaveBeenCalledTimes(2);
-      http.expectOne('/api/second').flush({});
+      http.expectOne('/demi/api/second').flush({});
     });
   });
 });

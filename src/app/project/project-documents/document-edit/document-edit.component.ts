@@ -12,12 +12,10 @@ import { StorageService } from 'src/app/services/storage.service';
 import { convertJSDateToNGBDate, convertFormGroupNGBDateToJSDate } from 'src/app/shared/utils/utils';
 import { LoggingService } from 'src/app/services/logging.service';
 import { List } from 'src/app/models/demi/list';
-import { isEagleId } from 'src/app/models/demi/demi-ids';
 import { DemiDocumentChanges } from 'src/app/models/demi/document';
-import { eagleWriteProjectId } from 'src/app/models/demi/document-write';
 import { legacyDocumentRow } from './legacy-document-row';
 
-/** Edited fields in Eagle names, which the form and eagle-api use. */
+/** Edited fields in Eagle names, which the form uses. */
 type EditedFields = Record<string, any>;
 
 const TEXT_FIELDS = ['documentFileName', 'displayName', 'description', 'datePosted'] as const;
@@ -222,19 +220,9 @@ export class DocumentEditComponent implements OnInit {
     return fields;
   }
 
-  private eagleFormData(doc, fields: EditedFields, labels: List[]): FormData {
-    const formData = new FormData();
-    formData.append('project', eagleWriteProjectId(doc) || this.currentProject._id);
-    formData.append('documentSource', 'PROJECT');
-    Object.entries(fields).forEach(([key, value]) => { if (value !== undefined) { formData.append(key, value); } });
-    formData.append('labels', JSON.stringify(labels));
-    formData.append('legislation', this.legislationYear);
-    return formData;
-  }
-
   /**
-   * The same edit under DEMI names. `project`, `documentSource` and `labels` stay out: eagle-api's PUT never stored
-   * them, and DEMI refuses `project` and `labels`. DEMI keeps each List label beside its id and does not refresh it.
+   * The edit under DEMI names. DEMI refuses `project` and `labels`; eagle-api's PUT never stored them either.
+   * DEMI keeps each List label beside its id and does not refresh it.
    */
   private demiChanges(fields: EditedFields): DemiDocumentChanges {
     const changes: DemiDocumentChanges = { legislation: Number(this.legislationYear) };
@@ -252,16 +240,8 @@ export class DocumentEditComponent implements OnInit {
     this.logger.debug('saving documents', 'DocumentEditComponent', this.myForm.value);
     const observables = [];
 
-    const theLabels = this.allLabels().filter(label => {
-      return label.selected === true;
-    });
-
     this.documents.map(doc => {
-      const fields = this.editedFields(doc);
-      // The service sends an Eagle id to eagle-api and any other id to DEMI.
-      observables.push(isEagleId(doc.id)
-        ? this.documentService.update(this.eagleFormData(doc, fields, theLabels), doc.id)
-        : this.documentService.update(this.demiChanges(fields), doc.id));
+      observables.push(this.documentService.update(this.demiChanges(this.editedFields(doc)), doc.id));
     });
 
     // multiEdit stays set: clearing it here shows extra fields after saving and can null document names.

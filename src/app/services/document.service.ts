@@ -4,13 +4,11 @@ import { EMPTY, Observable, firstValueFrom, of, throwError, timer } from 'rxjs';
 import { map, catchError, expand, filter, finalize, switchMap, tap } from 'rxjs/operators';
 
 import { ApiService } from './api';
-import { Document } from '../models/document';
 import { DemiList } from '../models/demi/demi-list';
 import {
   DemiDocument, DemiDocumentChanges, DemiDocumentDownload, DemiDocumentListParams, DemiPendingUpload, DemiUploadEvent,
   DemiUploadRequest, DemiUploadStatus, DemiUploadTicket, MAX_UPLOAD_BYTES
 } from '../models/demi/document';
-import { isEagleId } from '../models/demi/demi-ids';
 import { ConfigService } from './config.service';
 import { DemiApiService } from './demi-api.service';
 import { LoadingStateService } from './loading-state.service';
@@ -186,57 +184,33 @@ export class DocumentService {
     );
   }
 
-  // Eagle ids write through eagle-api, which pushes to DEMI: DEMI never sends a write on an Eagle-owned
-  // row back to Eagle, so the next push would undo it. Other ids are DEMI-created rows.
-
-  /** `PUT /documents/:id` on DEMI for a DEMI-created row. An Eagle id is refused before any request. */
-  update(changes: DemiDocumentChanges, id: string): Observable<DemiDocument>;
-  /** Eagle field names, which only eagle-api reads. */
-  update(formData: FormData, id: string): Observable<Document>;
-  update(changes: DemiDocumentChanges | FormData, id: string): Observable<DemiDocument | Document> {
-    if (changes instanceof FormData) {
-      return this.eagleWrite(this.api.put<Document>(`document/${id}`, changes));
-    }
-    if (isEagleId(id)) {
-      return this.api.handleError(new Error(`Document ${id} is held in Eagle; send its changes to eagle-api`));
-    }
+  /** `PUT /documents/:id` on DEMI, by DEMI id or Eagle id. */
+  update(changes: DemiDocumentChanges, id: string): Observable<DemiDocument> {
     return this.demiApi.update<DemiDocument>('documents', id, changes);
   }
 
-  delete(id: string): Observable<DemiDocument | Document> {
-    return isEagleId(id)
-      ? this.eagleWrite(this.api.delete<Document>(`document/${id}`))
-      : this.demiApi.remove<DemiDocument>('documents', id);
+  delete(id: string): Observable<DemiDocument> {
+    return this.demiApi.remove<DemiDocument>('documents', id);
   }
 
-  publish(id: string): Observable<DemiDocument | Document> {
-    return isEagleId(id)
-      ? this.eagleWrite(this.api.put<Document>(`document/${id}/publish`, {}))
-      : this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 4, confirm: true, reason: PUBLISH_REASON });
+  publish(id: string): Observable<DemiDocument> {
+    return this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 4, confirm: true, reason: PUBLISH_REASON });
   }
 
-  /** Back to level 2 (all staff), as an Eagle unpublish leaves it. DEMI audits `reason`; eagle-api takes none. */
-  unPublish(id: string, reason = UNPUBLISH_REASON): Observable<DemiDocument | Document> {
-    return isEagleId(id)
-      ? this.eagleWrite(this.api.put<Document>(`document/${id}/unpublish`, {}))
-      : this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 2, reason });
+  /** Back to level 2 (all staff), as an Eagle unpublish leaves it. DEMI audits `reason`. */
+  unPublish(id: string, reason = UNPUBLISH_REASON): Observable<DemiDocument> {
+    return this.demiApi.action<DemiDocument>('documents', id, 'level', { level: 2, reason });
   }
 
-  feature(id: string): Observable<DemiDocument | Document> {
+  feature(id: string): Observable<DemiDocument> {
     return this.setFeatured(id, true);
   }
 
-  unFeature(id: string): Observable<DemiDocument | Document> {
+  unFeature(id: string): Observable<DemiDocument> {
     return this.setFeatured(id, false);
   }
 
-  private setFeatured(id: string, isFeatured: boolean): Observable<DemiDocument | Document> {
-    return isEagleId(id)
-      ? this.eagleWrite(this.api.put<Document>(`document/${id}/${isFeatured ? 'feature' : 'unfeature'}`, {}))
-      : this.demiApi.update<DemiDocument>('documents', id, { isFeatured });
-  }
-
-  private eagleWrite(write: Observable<Document>): Observable<Document> {
-    return write.pipe(catchError(error => this.api.handleError(error)));
+  private setFeatured(id: string, isFeatured: boolean): Observable<DemiDocument> {
+    return this.demiApi.update<DemiDocument>('documents', id, { isFeatured });
   }
 }
