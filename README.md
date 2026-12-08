@@ -4,14 +4,14 @@ Admin site project for management of EPIC
 
 ## Documentation
 
-All documentation has been consolidated in the [Eagle Documentation Wiki](https://github.com/bcgov/eagle-dev-guides/wiki):
+The EAO documentation site holds the guides for this repository: https://docs-prod-fghdb3gjf6cehmdk.a01.azurefd.net (IDIR sign-in required). Pages:
 
-* **[Architecture Overview](https://github.com/bcgov/eagle-dev-guides/wiki/Architecture-Overview)** - System components and request flow
-* **[Configuration Management](https://github.com/bcgov/eagle-dev-guides/wiki/Configuration-Management)** - ConfigService pattern and environment variables
-* **[Deployment Pipeline](https://github.com/bcgov/eagle-dev-guides/wiki/Deployment-Pipeline)** - CI/CD workflows and procedures
-* **[Local Development](https://github.com/bcgov/eagle-dev-guides/wiki/Local-Development)** - Setting up your development environment
-* **[Rollback Procedures](https://github.com/bcgov/eagle-dev-guides/wiki/Rollback-Procedures)** - How to rollback deployments
-* **[Troubleshooting](https://github.com/bcgov/eagle-dev-guides/wiki/Troubleshooting)** - Common issues and solutions
+* `/platform/` - System components and request flow
+* `/platform/configuration-management/` - ConfigService pattern and environment variables
+* `/platform/deployment-pipeline/` - CI/CD workflows and procedures
+* `/platform/local-development/` - Setting up your development environment
+* `/platform/runbooks/rollback-procedures/` - How to rollback deployments
+* `/platform/troubleshooting/` - Common issues and solutions
 
 ## Related projects
 
@@ -25,7 +25,6 @@ These projects comprise EAO EPIC:
 * <https://github.com/bcgov/eagle-mobile-inspections>
 * <https://github.com/bcgov/eagle-reports>
 * <https://github.com/bcgov/eagle-helper-pods>
-* <https://github.com/bcgov/eagle-dev-guides>
 
 ## Pre-requisites
 
@@ -116,7 +115,7 @@ export CHROME_BIN=$(command -v chromium || command -v google-chrome)
 
 ## CI/CD Pipeline
 
-See the [Deployment Pipeline](https://github.com/bcgov/eagle-dev-guides/wiki/Deployment-Pipeline) documentation in the central wiki for complete CI/CD workflow information.
+See `/platform/deployment-pipeline/` on the documentation site for complete CI/CD workflow information.
 
 
 ## How to Contribute
