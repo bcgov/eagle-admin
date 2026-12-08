@@ -31,7 +31,7 @@ describe('ProjectService', () => {
       providers: [
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting(),
-        { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api', lists: LISTS } },
+        { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api', lists: LISTS } },
         { provide: KeycloakService, useValue: { keycloakEnabled: true } },
         { provide: ToastService, useValue: toast },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'warn', 'info', 'debug']) }
@@ -170,7 +170,7 @@ describe('ProjectService', () => {
           providers: [
             provideHttpClient(withInterceptors([httpCacheInterceptor])),
             provideHttpClientTesting(),
-            { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api', lists: LISTS } },
+            { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api', lists: LISTS } },
             { provide: KeycloakService, useValue: { keycloakEnabled: true } },
             { provide: ToastService, useValue: toast },
             { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'warn', 'info', 'debug']) }

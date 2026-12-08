@@ -657,6 +657,8 @@ export class SearchComponent implements OnInit {
 
   // Starts a new search from the form or the tab buttons.
   public onSubmit() {
+    // Not set until the organizations answer, and Search can be pressed before that.
+    this.terms.dataset ??= this.route.snapshot.params['dataset'] === 'Project' ? 'Project' : 'Document';
     // Angular Router ignores navigation to the current URL;
     // the `ms` param changes the URL so the list reloads.
     this.currentPage = 1;

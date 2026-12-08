@@ -3,9 +3,9 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { readLocalEnv, readEnvJs, writeServeEnvJs } = require('./local-env');
+const { readLocalEnv, writeServeEnvJs } = require('./local-env');
 
-const KEYS = ['FOO_TOKEN', 'KEYCLOAK_URL', 'KEYCLOAK_REALM', 'EAGLE_API_TARGET'];
+const KEYS = ['FOO_TOKEN', 'KEYCLOAK_URL', 'KEYCLOAK_REALM'];
 let saved;
 let root;
 
@@ -45,10 +45,4 @@ test('a shell variable wins over the same line in .env.local', () => {
   process.env.KEYCLOAK_REALM = 'shell-realm';
 
   assert.equal(readLocalEnv(root).KEYCLOAK_REALM, 'shell-realm');
-});
-
-test('proxies /api to env.js API_LOCATION when EAGLE_API_TARGET is unset', () => {
-  const proxy = require('../proxy.conf.js');
-
-  assert.equal(proxy['/api'].target, readEnvJs().API_LOCATION);
 });

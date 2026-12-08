@@ -37,7 +37,7 @@ export class CentreAccessService {
       if (!userAuthGuid) {
         return;
       }
-      // The token interceptor only signs eagle-api and DEMI paths, so this call sets its own header.
+      // The token interceptor only signs DEMI paths, so this call sets its own header.
       await firstValueFrom(this.http.post(
         `${baseUrl}/api/eao-analytics`,
         { user_auth_guid: userAuthGuid, app_name: CENTRE_APP_NAME },

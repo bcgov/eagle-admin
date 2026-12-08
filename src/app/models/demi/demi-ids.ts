@@ -13,8 +13,8 @@ interface WriteIds {
 }
 
 /**
- * Eagle id eagle-api writes the row under: a legacy `_id`, else the native `eagleId`, else a DEMI `id` that is itself
- * an Eagle id (mirrored rows keep it). Null means a row only DEMI holds, which is read-only here.
+ * Eagle id of the row, used as `_id` in the legacy row shape: a legacy `_id`, else the native `eagleId`, else a DEMI
+ * `id` that is itself an Eagle id. Null means a row only DEMI holds.
  */
 export function eagleWriteId(row: WriteIds): string | null {
   return row._id || row.eagleId || (isEagleId(row.id) ? row.id : null);

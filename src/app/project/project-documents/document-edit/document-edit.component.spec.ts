@@ -50,7 +50,6 @@ describe('DocumentEditComponent', () => {
     const configService = {
       listsSignal: signal(LISTS),
       ensureListsLoaded: () => Promise.resolve(),
-      getApiPath: () => '/api',
       getDemiApiPath: () => '/demi/api'
     };
 
@@ -136,27 +135,26 @@ describe('DocumentEditComponent', () => {
     http.expectOne(`/demi/api/documents/${demiRow.id}`).flush({});
   });
 
-  it('writes an Eagle row as FormData to eagle-api with its Eagle project id', () => {
+  it('sends an Eagle row edit to DEMI under DEMI names, by its Eagle id', () => {
     const fixture = render([eagleRow]);
 
     button(fixture, 'Save').click();
 
-    const req = http.expectOne(`/api/document/${EAGLE_ID}`);
+    const req = http.expectOne(`/demi/api/documents/${EAGLE_ID}`);
     expect(req.request.method).toBe('PUT');
-    const body = req.request.body as FormData;
-    expect(body.get('project')).toBe('eagle-project-1');
-    expect(body.get('type')).toBe('type-1');
-    expect(body.get('milestone')).toBe('milestone-1');
-    expect(body.get('legislation')).toBe('2018');
+    expect(req.request.body).toEqual(jasmine.objectContaining({ legislation: 2018, typeId: 'type-1', milestoneId: 'milestone-1' }));
+    expect(req.request.body.project).toBeUndefined();
     req.flush({});
   });
 
-  it('unpublishes an Eagle row through eagle-api', () => {
+  it('unpublishes an Eagle row on DEMI', () => {
     const fixture = render([{ ...eagleRow, isPublished: true }]);
 
     button(fixture, 'Save & Unpublish').click();
 
-    http.expectOne(`/api/document/${EAGLE_ID}/unpublish`).flush({});
-    http.expectOne(`/api/document/${EAGLE_ID}`).flush({});
+    const req = http.expectOne(`/demi/api/documents/${EAGLE_ID}/level`);
+    expect(req.request.body.level).toBe(2);
+    req.flush({});
+    http.expectOne(`/demi/api/documents/${EAGLE_ID}`).flush({});
   });
 });

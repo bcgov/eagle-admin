@@ -27,7 +27,7 @@ describe('commentPeriodResolver', () => {
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api' } },
+        { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api' } },
         { provide: KeycloakService, useValue: keycloak },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'debug']) },
         { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['error']) }

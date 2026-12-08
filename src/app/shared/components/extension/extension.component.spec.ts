@@ -31,7 +31,7 @@ describe('ExtensionComponent', () => {
       providers: [
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting(),
-        { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api', lists: [] } },
+        { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api', lists: [] } },
         { provide: KeycloakService, useValue: { keycloakEnabled: true } },
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['error', 'warn', 'info', 'debug']) },
         { provide: ToastService, useValue: toast },

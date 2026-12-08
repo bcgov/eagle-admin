@@ -7,8 +7,8 @@ import { KeycloakService } from 'src/app/services/keycloak.service';
 import { isUnderPath } from './api-path';
 
 /**
- * Adds the bearer token only to same-origin eagle-api or DEMI path requests (presigned object-store URLs and other
- * hosts must never see it). On a 401 or 403 from those paths it refreshes the token once and retries.
+ * Adds the bearer token only to same-origin DEMI path requests (presigned object-store URLs and other
+ * hosts must never see it). On a 401 or 403 from that path it refreshes the token once and retries.
  */
 @Injectable({ providedIn: 'root' })
 export class TokenInterceptor implements HttpInterceptor {
@@ -18,9 +18,7 @@ export class TokenInterceptor implements HttpInterceptor {
   private refresh$: Observable<unknown> | null = null;
 
   intercept(request: HttpRequest<any>, next: HttpHandler): Observable<any> {
-    const ownApi = [this.configService.getApiPath(), this.configService.getDemiApiPath()]
-      .some(base => isUnderPath(request.url, base));
-    if (!ownApi) {
+    if (!isUnderPath(request.url, this.configService.getDemiApiPath())) {
       return next.handle(request);
     }
 

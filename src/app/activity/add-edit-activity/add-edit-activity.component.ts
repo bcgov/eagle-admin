@@ -40,7 +40,7 @@ import {
 const NO_FEATURED_TEXT = { featuredImageAlt: '', featuredImageCaption: '', featuredImageCredit: '' };
 
 // DEMI checks an Update's images and attachments by document `id`, which differs from the Eagle `_id` on a
-// DEMI-owned document. A fresh eagle-api upload has only `_id`, and its DEMI mirror takes that id.
+// DEMI-owned document. A legacy-shaped row with no `id` falls back to its `_id`.
 const docKey = (doc: any): string => doc.id ?? doc._id;
 // An older Update may store the Eagle id.
 const isDocument = (doc: any, id: string | null): boolean => !!id && (docKey(doc) === id || doc._id === id);

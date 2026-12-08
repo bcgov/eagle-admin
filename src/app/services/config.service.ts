@@ -20,8 +20,6 @@ interface EnvConfig {
   configEndpoint?: boolean;
   ENVIRONMENT?: string;
   BANNER_COLOUR?: string;
-  API_PATH?: string;
-  API_LOCATION?: string;
   DEMI_API_PATH?: string;
   KEYCLOAK_CLIENT_ID?: string;
   KEYCLOAK_URL?: string;
@@ -48,10 +46,7 @@ function pick(source: EnvConfig, keys: readonly (keyof EnvConfig)[]): EnvConfig 
   return Object.fromEntries(keys.filter(key => source[key] != null).map(key => [key, source[key]]));
 }
 
-/**
- * env.js holds test values with configEndpoint true; DEMI /config/public and, deployed, /config merge over them.
- * The app calls relative /api, never API_LOCATION.
- */
+/** env.js holds test values with configEndpoint true; DEMI /config/public and, deployed, /config merge over them. */
 @Injectable({ providedIn: 'root' })
 export class ConfigService {
   private injector = inject(Injector);
@@ -165,6 +160,19 @@ export class ConfigService {
     return this._listsPromise ?? Promise.resolve();
   }
 
+  /** Waits for the lists up to CONFIG_TIMEOUT_MS; a slower read carries on and still fills listsSignal. */
+  public async listsReady(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout>;
+    const limit = new Promise<void>(resolve => {
+      timer = setTimeout(() => {
+        this.logger.warn(`Lists not loaded after ${CONFIG_TIMEOUT_MS} ms, starting without them`, 'ConfigService');
+        resolve();
+      }, CONFIG_TIMEOUT_MS);
+    });
+    await Promise.race([this.ensureListsLoaded(), limit]);
+    clearTimeout(timer);
+  }
+
   /** Every DEMI `List` row: page 1 asks for the total, the remaining pages load in parallel. */
   private async fetchAllLists(): Promise<List[]> {
     // Resolved on first call: DemiApiService injects ConfigService, so a field inject would be circular.
@@ -180,14 +188,6 @@ export class ConfigService {
     const rest = Array.from({ length: pageCount - 1 }, (_, i) => demi.list<List>('lists', { page: i + 2, pageSize: LISTS_PAGE_SIZE }));
     const pages = await firstValueFrom(forkJoin(rest));
     return [first.rows, ...pages.map(page => page.rows)].flat();
-  }
-
-  /**
-   * Get the API path for making API calls.
-   * Always relative — proxy.conf.js (local) or the Front Door /api/* route (deployed) handles routing.
-   */
-  public getApiPath(): string {
-    return this._config().API_PATH || '/api';
   }
 
   /** Base path for DEMI native reads. Relative, same origin; the edge forwards it to DEMI. */

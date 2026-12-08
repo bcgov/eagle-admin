@@ -6,7 +6,7 @@ export interface DocumentWriteIds {
   projectEagleId?: string | null;
 }
 
-/** Eagle project id for an eagle-api document write. Null also when the caller cannot read the parent project: refuse the write then. */
+/** Parent project id of a document row, legacy `project` first, else native `projectEagleId`. Fills `project` in `legacyDocumentRow`; null when the row has neither. */
 export function eagleWriteProjectId(row: DocumentWriteIds): string | null {
   return row.project || row.projectEagleId || null;
 }

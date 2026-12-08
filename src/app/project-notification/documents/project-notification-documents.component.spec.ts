@@ -21,7 +21,7 @@ describe('ProjectNotificationDocumentsComponent', () => {
         provideRouter([]),
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting(),
-        { provide: ConfigService, useValue: { getApiPath: () => '/api', getDemiApiPath: () => '/demi/api' } },
+        { provide: ConfigService, useValue: { getDemiApiPath: () => '/demi/api' } },
         { provide: KeycloakService, useValue: { keycloakEnabled: true } },
         { provide: ActivatedRoute, useValue: { parent: { snapshot: { paramMap: convertToParamMap({ notificationProjectId: 'notification-9' }) } } } },
         { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['error', 'success', 'info']) },
@@ -132,13 +132,14 @@ describe('ProjectNotificationDocumentsComponent', () => {
     req.flush([]);
   });
 
-  // DocumentService routes a 24-hex id to eagle-api, any other to DEMI; a minted eagleId must not win.
+  // Each row is written under its own DEMI id; a minted `eagleId` (24-hex, not the DEMI id) must not be used as the id.
   describe('writes by DEMI id', () => {
     const EAGLE = '5f1e2d3c4b5a69788796a5b4';
     const MINTED = '6a7b8c9d0e1f2a3b4c5d6e7f';
     const notice = (id: string, eagleId: string | null, isPublished: boolean) =>
       ({ id, eagleId, projectId: 'notification-1', documentSource: 'PROJECT-NOTIFICATION', displayName: id, isPublished });
-    const written = () => http.match(r => r.url !== '/demi/api/documents' && r.url !== INTAKE).map(r => `${r.request.method} ${r.request.url}`);
+    const written = () => http.match(r => r.url !== '/demi/api/documents' && r.url !== INTAKE)
+      .map(({ request: { method, url, body } }) => body ? `${method} ${url} level ${body.level}` : `${method} ${url}`);
 
     function pickAll(rows: object[]) {
       spyOn(TestBed.inject(NgbModal), 'open').and.returnValue({ componentInstance: {}, result: Promise.resolve(true) } as any);
@@ -149,25 +150,29 @@ describe('ProjectNotificationDocumentsComponent', () => {
       return fixture.componentInstance;
     }
 
-    it('publishes a minted row and a DEMI-only row on DEMI, and an Eagle row on eagle-api', fakeAsync(() => {
+    it('publishes minted, DEMI-only and Eagle rows on DEMI at level 4', fakeAsync(() => {
       pickAll([notice('uuid-1', MINTED, false), notice('uuid-2', null, false), notice(EAGLE, EAGLE, false)]).publishDocument();
       flushMicrotasks();
 
-      expect(written()).toEqual(['PUT /demi/api/documents/uuid-1/level', 'PUT /demi/api/documents/uuid-2/level', `PUT /api/document/${EAGLE}/publish`]);
+      expect(written()).toEqual([
+        'PUT /demi/api/documents/uuid-1/level level 4',
+        'PUT /demi/api/documents/uuid-2/level level 4',
+        `PUT /demi/api/documents/${EAGLE}/level level 4`
+      ]);
     }));
 
-    it('unpublishes a minted row on DEMI and an Eagle row on eagle-api', fakeAsync(() => {
+    it('unpublishes minted and Eagle rows on DEMI back to level 2', fakeAsync(() => {
       pickAll([notice('uuid-1', MINTED, true), notice(EAGLE, EAGLE, true)]).unpublishDocument();
       flushMicrotasks();
 
-      expect(written()).toEqual(['PUT /demi/api/documents/uuid-1/level', `PUT /api/document/${EAGLE}/unpublish`]);
+      expect(written()).toEqual(['PUT /demi/api/documents/uuid-1/level level 2', `PUT /demi/api/documents/${EAGLE}/level level 2`]);
     }));
 
-    it('deletes a minted row on DEMI and an Eagle row on eagle-api', fakeAsync(() => {
+    it('deletes minted and Eagle rows on DEMI', fakeAsync(() => {
       pickAll([notice('uuid-1', MINTED, false), notice(EAGLE, EAGLE, false)]).deleteDocument();
       flushMicrotasks();
 
-      expect(written()).toEqual(['DELETE /demi/api/documents/uuid-1', `DELETE /api/document/${EAGLE}`]);
+      expect(written()).toEqual(['DELETE /demi/api/documents/uuid-1', `DELETE /demi/api/documents/${EAGLE}`]);
     }));
 
     it('copies the DEMI download link of the picked row', () => {

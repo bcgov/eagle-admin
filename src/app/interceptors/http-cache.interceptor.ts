@@ -42,7 +42,7 @@ class HttpCacheService {
     this.inFlight.clear();
   }
 
-  /** `/api/commentperiod/123/publish` → `commentperiod`. */
+  /** `/demi/api/commentperiods/123/publish` → `commentperiods`. */
   getResourceType(url: string): string | null {
     const path = url.split('?')[0].replace(/\/+$/, '');
     const segments = path.split('/').filter(Boolean);
@@ -55,7 +55,7 @@ class HttpCacheService {
 
   /**
    * Invalidate all cache entries for a given resource type.
-   * Matches /api/resource?... and /api/resource/... regardless of trailing slash or query params.
+   * Matches .../api/resource?... and .../api/resource/... regardless of trailing slash or query params.
    */
   clearByResource(resource: string): number {
     let cleared = 0;
@@ -99,9 +99,8 @@ export const httpCacheInterceptor: HttpInterceptorFn = (req, next) => {
           }
           // Mutations may affect search/aggregation results
           cacheService.clearByResource('search');
-          // eagle-api pushes each write to DEMI, whose kind names differ, and a DEMI write can cascade
-          // into other kinds (an organization rename onto users), so drop every cached DEMI read.
-          if ([config.getApiPath(), config.getDemiApiPath()].some(base => isUnderPath(req.url, base))) {
+          // A DEMI write can cascade into other kinds (an organization rename onto users), so drop every cached DEMI read.
+          if (isUnderPath(req.url, config.getDemiApiPath())) {
             const demi = cacheService.clearUnderPath(config.getDemiApiPath());
             logger.debug(`Cache invalidated ${demi} DEMI entries after ${req.method} ${req.url}`, 'HttpCache');
           }
