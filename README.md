@@ -24,7 +24,6 @@ These projects comprise EAO EPIC:
 * <https://github.com/bcgov/eagle-admin>
 * <https://github.com/bcgov/eagle-mobile-inspections>
 * <https://github.com/bcgov/eagle-reports>
-* <https://github.com/bcgov/eagle-helper-pods>
 
 ## Pre-requisites
 
