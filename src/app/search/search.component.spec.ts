@@ -37,7 +37,7 @@ describe('SearchComponent', () => {
   let logger: jasmine.SpyObj<LoggingService>;
   let routeParams$: BehaviorSubject<object>;
 
-  function start(routeParams: object) {
+  function create(routeParams: object) {
     toast = jasmine.createSpyObj('ToastService', ['success', 'error']);
     logger = jasmine.createSpyObj('LoggingService', ['error', 'warn', 'debug']);
     routeParams$ = new BehaviorSubject(routeParams);
@@ -47,7 +47,7 @@ describe('SearchComponent', () => {
         provideRouter([]),
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting(),
-        { provide: ActivatedRoute, useValue: { params: routeParams$ } },
+        { provide: ActivatedRoute, useValue: { params: routeParams$, snapshot: { params: routeParams } } },
         { provide: ApiService, useValue: { handleError: (e: unknown) => throwError(() => e) } },
         { provide: ConfigService, useValue: { lists: LISTS, getDemiApiPath: () => '/demi/api' } },
         { provide: ToastService, useValue: toast },
@@ -55,8 +55,14 @@ describe('SearchComponent', () => {
       ]
     });
     http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(SearchComponent);
+    component = fixture.componentInstance;
+    return fixture;
+  }
+
+  function start(routeParams: object) {
+    create(routeParams);
     // No detectChanges: the load path runs from ngOnInit and needs no rendered template.
-    component = TestBed.createComponent(SearchComponent).componentInstance;
     component.ngOnInit();
   }
 
@@ -285,6 +291,24 @@ describe('SearchComponent', () => {
 
     expect(navigate.calls.mostRecent().args[0][1]).toEqual(jasmine.objectContaining({ dataset: 'Document', ...DOCUMENT_FILTERS }));
   });
+
+  const EARLY_SEARCHES = [
+    { url: 'a plain search URL', routeParams: {}, dataset: 'Document' },
+    { url: 'a Projects URL', routeParams: { dataset: 'Project' }, dataset: 'Project' }
+  ];
+
+  for (const { url, routeParams, dataset } of EARLY_SEARCHES) {
+    it(`searches ${dataset}s from ${url} before the organizations answer`, () => {
+      create(routeParams).detectChanges();
+      http.expectOne(r => r.url === '/demi/api/organizations');
+      const navigate = spyOn(TestBed.inject(Router), 'navigate');
+      component.terms.keywords = 'water';
+
+      component.onSubmit();
+
+      expect(navigate).toHaveBeenCalledOnceWith(['search', jasmine.objectContaining({ dataset, keywords: 'water' })]);
+    });
+  }
 
   it('pages with the tab, keywords and filters in the URL', () => {
     load({ dataset: 'Project', keywords: 'a;b', type: 'Energy-Petroleum & Natural Gas' });

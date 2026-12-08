@@ -160,6 +160,19 @@ export class ConfigService {
     return this._listsPromise ?? Promise.resolve();
   }
 
+  /** Waits for the lists up to CONFIG_TIMEOUT_MS; a slower read carries on and still fills listsSignal. */
+  public async listsReady(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout>;
+    const limit = new Promise<void>(resolve => {
+      timer = setTimeout(() => {
+        this.logger.warn(`Lists not loaded after ${CONFIG_TIMEOUT_MS} ms, starting without them`, 'ConfigService');
+        resolve();
+      }, CONFIG_TIMEOUT_MS);
+    });
+    await Promise.race([this.ensureListsLoaded(), limit]);
+    clearTimeout(timer);
+  }
+
   /** Every DEMI `List` row: page 1 asks for the total, the remaining pages load in parallel. */
   private async fetchAllLists(): Promise<List[]> {
     // Resolved on first call: DemiApiService injects ConfigService, so a field inject would be circular.

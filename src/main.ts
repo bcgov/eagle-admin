@@ -8,6 +8,7 @@ import { provideHttpClient, withInterceptorsFromDi, withInterceptors, HTTP_INTER
 import { provideAnimations } from '@angular/platform-browser/animations';
 import { environment } from './environments/environment';
 // --- services needed at bootstrap init ---
+import { initConfig } from './app/init-config';
 import { ConfigService } from './app/services/config.service';
 import { KeycloakService } from './app/services/keycloak.service';
 import { TokenInterceptor } from './app/shared/utils/token-interceptor';
@@ -18,21 +19,6 @@ import { httpCacheInterceptor } from './app/interceptors/http-cache.interceptor'
 
 if (environment.production) {
   enableProdMode();
-}
-
-function initConfig(
-  configService: ConfigService,
-  keycloakService: KeycloakService,
-  telemetryService: TelemetryService
-) {
-  return async () => {
-    await configService.init();
-    // Not awaited: loading the Application Insights chunk must not delay first paint.
-    telemetryService
-      .init(configService.config().APPINSIGHTS_CONNECTION_STRING, 'eagle-admin', [window.location.host])
-      .catch(err => console.error('Telemetry init failed:', err));
-    await keycloakService.init();
-  };
 }
 
 bootstrapApplication(AppComponent, {
