@@ -1,5 +1,8 @@
-import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
+import { Component, forwardRef, input, output } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
+import { EditorModule } from '@tinymce/tinymce-angular';
 import { of, throwError } from 'rxjs';
 import { AddEditCommentPeriodComponent } from './add-edit-comment-period.component';
 import { CommentPeriod } from 'src/app/models/commentPeriod';
@@ -12,15 +15,28 @@ import { ToastService } from 'src/app/services/toast.service';
 import { toLegacyCommentPeriod } from '../comment-period-legacy';
 import { nativeCommentPeriod } from 'src/app/models/demi/comment-period.fixture';
 
+// Real TinyMCE boots an editor per field and fetches plugins; the form only needs a value accessor here.
+@Component({
+  selector: 'editor',
+  template: '',
+  providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => EditorStubComponent), multi: true }]
+})
+class EditorStubComponent implements ControlValueAccessor {
+  init = input<object>();
+  onKeyUp = output<void>();
+  writeValue(): void {}
+  registerOnChange(): void {}
+  registerOnTouched(): void {}
+}
+
 describe('AddEditCommentPeriodComponent', () => {
   let commentPeriodService: jasmine.SpyObj<CommentPeriodService>;
   let documentService: jasmine.SpyObj<DocumentService>;
   let storage: { state: any };
 
-  // Form-logic specs skip detectChanges, so the TinyMCE template never renders.
-  function open(
+  function create(
     params: Record<string, string>, path: string, project: object, period?: CommentPeriod, lists: object[] = []
-  ): AddEditCommentPeriodComponent {
+  ): ComponentFixture<AddEditCommentPeriodComponent> {
     commentPeriodService = jasmine.createSpyObj('CommentPeriodService', ['save', 'add']);
     commentPeriodService.save.and.returnValue(of(nativeCommentPeriod()));
     commentPeriodService.add.and.returnValue(of(nativeCommentPeriod()));
@@ -33,6 +49,8 @@ describe('AddEditCommentPeriodComponent', () => {
     TestBed.configureTestingModule({
       imports: [AddEditCommentPeriodComponent],
       providers: [
+        // First, so the ActivatedRoute stub below wins over the router's own.
+        provideRouter([]),
         {
           provide: ActivatedRoute,
           useValue: {
@@ -40,7 +58,6 @@ describe('AddEditCommentPeriodComponent', () => {
             url: of([{ path }])
           }
         },
-        { provide: Router, useValue: jasmine.createSpyObj('Router', ['navigate']) },
         { provide: CommentPeriodService, useValue: commentPeriodService },
         { provide: ConfigService, useValue: { lists } },
         { provide: DocumentService, useValue: documentService },
@@ -49,15 +66,34 @@ describe('AddEditCommentPeriodComponent', () => {
         { provide: LoggingService, useValue: jasmine.createSpyObj('LoggingService', ['warn', 'error', 'info', 'debug']) }
       ]
     });
+    TestBed.overrideComponent(AddEditCommentPeriodComponent, { remove: { imports: [EditorModule] }, add: { imports: [EditorStubComponent] } });
+    spyOn(TestBed.inject(Router), 'navigate');
     const fixture = TestBed.createComponent(AddEditCommentPeriodComponent);
     fixture.componentRef.setInput('project', project);
     fixture.componentRef.setInput('commentPeriod', period);
+    return fixture;
+  }
+
+  // Form-logic specs call ngOnInit by hand and skip rendering.
+  function open(
+    params: Record<string, string>, path: string, project: object, period?: CommentPeriod, lists: object[] = []
+  ): AddEditCommentPeriodComponent {
+    const fixture = create(params, path, project, period, lists);
     fixture.componentInstance.ngOnInit();
     return fixture.componentInstance;
   }
 
+  const EDIT_PARAMS = { projId: 'p1', commentPeriodId: 'cp1' };
+  const EDIT_PROJECT = { _id: 'p1', name: 'Site C', legislationYear: 2018 };
+
   function openForEdit(period: CommentPeriod): AddEditCommentPeriodComponent {
-    return open({ projId: 'p1', commentPeriodId: 'cp1' }, 'edit', { _id: 'p1', name: 'Site C', legislationYear: 2018 }, period);
+    return open(EDIT_PARAMS, 'edit', EDIT_PROJECT, period);
+  }
+
+  function renderForEdit(period: CommentPeriod): HTMLElement {
+    const fixture = create(EDIT_PARAMS, 'edit', EDIT_PROJECT, period);
+    fixture.detectChanges();
+    return fixture.nativeElement;
   }
 
   function submitNew(component: AddEditCommentPeriodComponent) {
@@ -228,6 +264,26 @@ describe('AddEditCommentPeriodComponent', () => {
     expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/p', 'p1', 'cp', period._id]);
     expect(component.commentPeriodForm).toBeUndefined();
     expect(commentPeriodService.save).not.toHaveBeenCalled();
+  });
+
+  it('renders only the breadcrumb for a read-only period while it redirects', () => {
+    const period = toLegacyCommentPeriod(nativeCommentPeriod({ sourceSystem: 'engage' }), ['sysadmin']);
+
+    const page = renderForEdit(period);
+
+    expect(page.querySelector('nav[aria-label="breadcrumb"]')).not.toBeNull();
+    expect(page.querySelector('form')).toBeNull();
+  });
+
+  it('renders the edit form with the period values', () => {
+    const period = toLegacyCommentPeriod(nativeCommentPeriod({
+      instructions: '<h4>Comment Period on the Application for Site C Project.</h4> Details', isPublished: true
+    }), ['sysadmin']);
+
+    const page = renderForEdit(period);
+
+    expect(page.querySelector<HTMLSelectElement>('#publishedState').value).toBe('published');
+    expect(page.querySelector<HTMLTextAreaElement>('#infoForComment').value).toBe('Application');
   });
 
   it('reads the related documents from DEMI by id as rows keyed on the Eagle id', () => {

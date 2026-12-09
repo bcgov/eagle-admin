@@ -64,7 +64,7 @@
   </nav>
 }
 
-@if (!loading) {
+@if (!loading && commentPeriodForm) {
   <section class="container-fluid-padding">
     <form [formGroup]="commentPeriodForm" (ngSubmit)="register()">
       <div class="form-row">
