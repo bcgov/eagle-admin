@@ -113,22 +113,22 @@ export class ProjectNotificationDetailComponent implements OnInit {
         this.documents = list.rows.map(legacyDocumentRow);
       }
       if (scanning === null || !listed) {
-        this.confirmPublish(CHECK_FAILED);
+        this.confirmPublish('File check did not work', CHECK_FAILED);
       } else if (scanning > 0) {
-        this.confirmPublish(scanningMessage(scanning));
+        this.confirmPublish('Files still being scanned', scanningMessage(scanning));
       } else {
         this.publishAll();
       }
     });
   }
 
-  private confirmPublish(message: string) {
+  private confirmPublish(title: string, message: string) {
     const modalRef = this.modalService.open(ConfirmComponent, {
       backdrop: 'static',
       centered: true,
       backdropClass: 'custom-backdrop'
     });
-    modalRef.componentInstance.title = 'Files still being scanned';
+    modalRef.componentInstance.title = title;
     modalRef.componentInstance.message = message;
     modalRef.componentInstance.okLabel = 'Publish anyway';
     modalRef.componentInstance.cancelLabel = 'Cancel';

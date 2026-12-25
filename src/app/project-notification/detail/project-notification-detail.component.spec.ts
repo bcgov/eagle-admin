@@ -244,6 +244,7 @@ describe('ProjectNotificationDetailComponent', () => {
 
       component.publish();
 
+      expect(dialog.title).toBe('File check did not work');
       expect(dialog.message).toContain('The check of this notification\'s files did not work.');
       expect(dialog.message).toContain('Click Cancel and try again.');
       expectNothingPublished();
@@ -261,6 +262,7 @@ describe('ProjectNotificationDetailComponent', () => {
 
       component.publish();
 
+      expect(dialog.title).toBe('File check did not work');
       expect(dialog.message).toContain('The check of this notification\'s files did not work.');
       expectNothingPublished();
     });
